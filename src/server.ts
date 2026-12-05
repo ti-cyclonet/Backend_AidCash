@@ -6,6 +6,9 @@ import cookieParser from 'cookie-parser'
 import rateLimit from 'express-rate-limit'
 import { antiDoble } from './middleware/anti-doble.js'
 import { env } from './config/env.js'
+import { installAuthorizaInternalKey } from './lib/authoriza-internal-key.js'
+// Toda llamada a Authoriza lleva la clave interna (Authoriza exige sesión o clave).
+installAuthorizaInternalKey()
 import { connectDatabase } from './config/database.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { initSocket } from './lib/socket.js'
