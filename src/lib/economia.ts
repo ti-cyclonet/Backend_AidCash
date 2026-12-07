@@ -106,7 +106,7 @@ export const PAQUETES = [
 
 /** Mismos umbrales de XP que GARDEN_LEVELS en el frontend. */
 const NIVELES_XP = [0, 850, 1850, 4350, 8350, 14350]
-const nivelDeXp = (xp: number) => NIVELES_XP.filter(u => xp >= u).length
+export const nivelDeXp = (xp: number) => NIVELES_XP.filter(u => xp >= u).length
 
 export class EconomiaError extends Error {
   constructor(public status: number, message: string) { super(message); this.name = 'EconomiaError' }
@@ -446,6 +446,21 @@ export async function regalarCofre(userId: string, amigoId: string, tipo: TipoCo
     await avisar(amigoId, { title: `${de} te regaló un cofre ${NOMBRE_COFRE[tipo]}`, body: 'Ábrelo en tu jardín para ver qué te tocó.', tag: 'cofre-regalo', url: '/jardin', tipo: 'cofre-regalo' })
   })
   return { id, tipo, para: nombreAmigo }
+}
+
+/**
+ * Cofres que le regalaron y aún no abre, con quién se los regaló. Lo usa el
+ * aviso de bienvenida del cofre (al entrar a la app sale el cofre con su
+ * animación). Es una consulta liviana: no pasa por estadoTienda, que abona el
+ * bono del plan y revisa el nivel.
+ */
+export async function cofresRegaladosPendientes(userId: string) {
+  const cofres = await prisma.userChest.findMany({
+    where: { userId, estado: 'pendiente', origen: 'regalo' },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, tipo: true, createdAt: true, regalador: { select: { primerNombre: true, nombre: true } } },
+  })
+  return cofres.map(({ regalador, ...c }) => ({ ...c, de: regalador ? (regalador.primerNombre || regalador.nombre.split(' ')[0]) : null }))
 }
 
 // ─── Paquetes comprados en la tienda (App Store / Google Play) ─────────────────

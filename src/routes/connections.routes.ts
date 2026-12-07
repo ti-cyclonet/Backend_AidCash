@@ -7,6 +7,8 @@ import { emitToUser, SOCKET_EVENTS } from '../lib/socket.js'
 import { pushSocialInvite, pushGardenWatered, pushRoleChangeRequested, pushRoleChangeResponded, pushInviteAccepted } from '../lib/push.js'
 import { checkLimit } from '../middleware/limit-enforcement.js'
 import { getUserGardenHealth } from '../lib/garden-health.js'
+import { xpDelArbol } from '../lib/jardin-juego.js'
+import { nivelDeXp } from '../lib/economia.js'
 import { todayPeriodo, recordOnboardingAction } from '../lib/missions.js'
 
 const router = Router()
@@ -502,13 +504,16 @@ router.get('/friends-garden', async (req: Request, res: Response): Promise<void>
     const friends = await Promise.all(
       friendConnections.map(async (conn) => {
         const peer = conn.requesterId === userId ? conn.addressee : conn.requester
-        const [peerUser, health, badgesCount, wateredByMe] = await Promise.all([
+        const [peerUser, health, badgesCount, wateredByMe, xp] = await Promise.all([
           prisma.user.findUnique({ where: { id: peer.id }, select: { streakActual: true, streakMejor: true } }),
           getUserGardenHealth(peer.id),
           prisma.userBadge.count({ where: { userId: peer.id } }),
           prisma.gardenWatering.findUnique({
             where: { waterId_targetUserId_periodo: { waterId: userId, targetUserId: peer.id, periodo } },
           }),
+          // Nivel del árbol (1-6) para la vista previa en "Jardines vecinos".
+          // Solo el nivel: nunca montos ni XP exacta.
+          xpDelArbol(peer.id),
         ])
         return {
           connectionId: conn.id,
@@ -517,6 +522,7 @@ router.get('/friends-garden', async (req: Request, res: Response): Promise<void>
           streakMejor: peerUser?.streakMejor ?? 0,
           badgesCount,
           health,
+          nivel: nivelDeXp(xp),
           wateredByMeToday: !!wateredByMe,
         }
       })
