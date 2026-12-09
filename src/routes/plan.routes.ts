@@ -148,7 +148,7 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
       })
     }
 
-    // Invitado por un amigo: 50% en el primer mes de PLUS o 30% en PRO, solo en
+    // Invitado por un amigo: 30% en el primer mes de PLUS o 10% en PRO, solo en
     // pago mensual. El plan sale del catálogo de Authoriza por packageId (no
     // del nombre que manda el navegador: así nadie pide "PLUS" en un PRO).
     const anual = billingCycle === 'annual'

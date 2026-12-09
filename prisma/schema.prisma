@@ -66,6 +66,14 @@ model User {
   // cuenta). Antes se calculaba streakActual * 40 y al perder la racha el
   // árbol volvía a semilla; ahora la XP nunca baja.
   xpFromRacha           Int      @default(0) @map("xp_from_racha")
+  // Capullos de la racha: si un día no entra, un capullo del árbol se abre
+  // (sale una mariposa) y la racha sigue. PLUS trae 1 por semana y PRO 2
+  // (escudosRachaSemana en lib/planes.ts); los ganados invitando amigos se
+  // guardan y se usan después de los de la semana (lib/capullos.ts).
+  capullosGanados       Int      @default(0) @map("capullos_ganados")
+  capullosSemana        String?  @map("capullos_semana")
+  capullosUsadosSemana  Int      @default(0) @map("capullos_usados_semana")
+  capulloUltimoUso      DateTime? @map("capullo_ultimo_uso") @db.Date
   cashBalance           Decimal  @default(0) @map("cash_balance") @db.Decimal(12, 2)
   // Wallet — saldo real distribuido en 4 bolsillos
   walletAhorro          Decimal  @default(0) @map("wallet_ahorro") @db.Decimal(12, 2)
@@ -135,6 +143,7 @@ model User {
   emergencyFundHistory  EmergencyFundHistory[]
   badges                UserBadge[]
   notifications         Notification[]
+  resumenesCoach        ResumenCoach[]
   missionProgress       MissionProgress[]
   rewardClaims          RewardClaim[]
   refreshTokens         RefreshToken[]
@@ -1223,7 +1232,7 @@ model UserChest {
   userId    String    @map("user_id")
   tipo      String    // comun | raro | legendario
   estado    String    @default("pendiente") // pendiente | abierto
-  origen    String    // deuda | nivel | compra | semanas | regalo
+  origen    String    // deuda | nivel | compra | semanas | regalo | suscriptor | invitado
   refId     String    @map("ref_id")         // debtId, número de nivel o id de la compra
   premio    Json?
   createdAt DateTime  @default(now()) @map("created_at")
@@ -1316,4 +1325,24 @@ model SharedObligationPago {
   @@index([obligationId, periodo])
   @@index([userId])
   @@map("shared_obligation_pagos")
+}
+
+// Kiri Coach te escribe: el resumen de la semana que reciben PLUS y PRO cada
+// lunes (cron/resumen-coach.ts). Uno por semana; el Inicio muestra el último
+// hasta que el usuario lo cierra.
+model ResumenCoach {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  semana    String
+  titulo    String
+  mensaje   String
+  consejo   String?
+  datos     Json?
+  vistoEn   DateTime? @map("visto_en")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, semana])
+  @@map("resumenes_coach")
 }

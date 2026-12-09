@@ -8,7 +8,7 @@ import { validate } from '../middleware/validate.js'
 import { nombreRequerido } from '../lib/validacion.js'
 import { hogarHabilitado, resolverPlan } from '../lib/planes.js'
 import { respuestaFuncion } from '../middleware/limit-enforcement.js'
-import { recordMissionAction } from '../lib/missions.js'
+import { recordMissionAction, recordOnboardingAction } from '../lib/missions.js'
 import { getPeriodo } from '../lib/period.js'
 import { planPocketCredit, planPocketDeduction } from '../lib/wallet.js'
 import { sugerirCategoria, extraerEtiquetaCategoria } from '../lib/categorias.js'
@@ -239,6 +239,7 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
     }
 
     await recordMissionAction(userId, 'gasto_hormiga')
+    await recordOnboardingAction(userId, 'primer_gasto')
 
     // ¿Este gasto hizo cruzar el 80% o el 100% del límite de su categoría?
     const alertaCategoria = budgetCategoryId ? await alertaTrasGasto(userId, budgetCategoryId, monto) : null

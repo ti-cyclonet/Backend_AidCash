@@ -30,7 +30,7 @@
 import { createHash, randomInt, randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../config/database.js'
-import { todayPeriodo } from './missions.js'
+import { todayPeriodo, recordSemanalAction } from './missions.js'
 import { xpDelArbol } from './jardin-juego.js'
 import { resolverPlan } from './planes.js'
 import { getPeriodo } from './period.js'
@@ -81,6 +81,8 @@ export const ABONOS = {
   deuda: { monedas: 40 },
   // Plan semanal: semana lograda (lib/plan-semanal.ts)
   semana: { monedas: 5, xp: 20, rachaCofre: 4 },
+  // Invita y gana: por cada amigo que ya usa Kiri (lib/referidos.ts)
+  amigo: { monedas: 150 },
 } as const
 
 type TipoCofre = 'comun' | 'raro' | 'legendario'
@@ -229,6 +231,13 @@ export async function premiarSemanaLograda(userId: string, refId: string, racha:
   return monedas
 }
 
+/** Un amigo invitado ya usa Kiri: +150 monedas y un cofre raro, una sola vez por amigo. */
+export async function premiarAmigoActivo(userId: string, amigoId: string) {
+  const monedas = (await mover(userId, 'amigo', amigoId, ABONOS.amigo.monedas, 'Amigo invitado')) ?? 0
+  await prisma.userChest.createMany({ data: [{ userId, tipo: 'raro', origen: 'invitado', refId: amigoId }], skipDuplicates: true })
+  return monedas
+}
+
 /** Ejecuta un abono sin que un fallo de la economía rompa el ahorro o el pago real. */
 export async function sinFallar(etiqueta: string, fn: () => Promise<unknown>) {
   try { await fn() } catch (e) { console.error(`[Economia] ${etiqueta}:`, (e as Error).message) }
@@ -320,13 +329,37 @@ async function abonarBonoPlan(userId: string) {
   return { tier: plan!.tier, monedas, abonadas }
 }
 
+/**
+ * Cofre del suscriptor: con KIRI PLUS llega un cofre raro cada mes a tu isla y
+ * con KIRI PRO uno legendario (refId = "2026-12", así llega uno por mes). Vale
+ * también en la prueba y en los meses ganados: así se siente lo que trae el plan.
+ */
+export const COFRE_MENSUAL: Record<'PLUS' | 'PRO', TipoCofre> = { PLUS: 'raro', PRO: 'legendario' }
+export async function darCofreMensual(userId: string): Promise<TipoCofre | null> {
+  const plan = await resolverPlan(userId).catch(() => null)
+  if (!plan?.features.cofreMensual || plan.tier === 'FREE') return null
+  const tipo = COFRE_MENSUAL[plan.tier]
+  const r = await prisma.userChest.createMany({ data: [{ userId, tipo, origen: 'suscriptor', refId: todayPeriodo().slice(0, 7) }], skipDuplicates: true })
+  if (r.count === 0) return null
+  await sinFallar('aviso cofre mensual', async () => {
+    const { avisar } = await import('./push.js')
+    await avisar(userId, { title: `🎁 Llegó tu cofre ${NOMBRE_COFRE[tipo]} del mes`, body: `Es de ${plan.planName}. Ábrelo en tu isla del Jardín.`, tag: 'cofre-mensual', url: '/jardin', tipo: 'cofre-mensual' })
+  })
+  return tipo
+}
+
 /** Todo lo que necesita la tienda: saldo, catálogo con precios, inventario, equipado y cofres. */
 export async function estadoTienda(userId: string) {
   // El regalo del plan pregunta a Authoriza: si tarda, la tienda no lo espera (el abono
   // sigue en segundo plano y se ve en la próxima carga; mover() no lo duplica)
   const sinEsperar = { tier: 'FREE', monedas: 0, abonadas: 0 }
   const regalo = abonarBonoPlan(userId).catch(() => sinEsperar)
-  const [, regaloPlan] = await Promise.all([revisarNivel(userId), Promise.race([regalo, new Promise<typeof sinEsperar>(r => setTimeout(() => r(sinEsperar), 1500))])])
+  const cofreMes = darCofreMensual(userId).catch(() => null)
+  const [, regaloPlan] = await Promise.all([
+    revisarNivel(userId),
+    Promise.race([regalo, new Promise<typeof sinEsperar>(r => setTimeout(() => r(sinEsperar), 1500))]),
+    Promise.race([cofreMes, new Promise(r => setTimeout(r, 1500))]),
+  ])
   const [u, { posee }, cofres, ahorrosHoy, obligPeriodo] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { monedas: true, jardinEquipado: true } }),
     inventario(userId),
@@ -441,6 +474,7 @@ export async function regalarCofre(userId: string, amigoId: string, tipo: TipoCo
     await tx.coinLedger.create({ data: { userId, motivo: 'regalo', refId: `cofre:${id}`, delta: -p, fecha: todayPeriodo(), detalle: `Cofre ${NOMBRE_COFRE[tipo]} para ${nombreAmigo}` } })
   })
   const de = yo.primerNombre || yo.nombre.split(' ')[0]
+  await recordSemanalAction(userId, 'regalar_cofre')
   await sinFallar('aviso regalo', async () => {
     const { avisar } = await import('./push.js')
     await avisar(amigoId, { title: `${de} te regaló un cofre ${NOMBRE_COFRE[tipo]}`, body: 'Ábrelo en tu jardín para ver qué te tocó.', tag: 'cofre-regalo', url: '/jardin', tipo: 'cofre-regalo' })

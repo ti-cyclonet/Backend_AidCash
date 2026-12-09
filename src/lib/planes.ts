@@ -40,6 +40,10 @@ export const MATRIZ: Record<string, VarDef> = {
   advancedReports: { displayName: 'Reportes en PDF', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   // Colores exclusivos del árbol: Aurora con PLUS, también Diamante con PRO (lib/economia.ts EXCLUSIVOS)
   jardinExclusivo: { displayName: 'Color exclusivo para tu Árbol Kiri', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
+  // Kiri Coach te escribe el lunes cómo te fue la semana (cron/resumen-coach.ts)
+  resumenSemanalCoach: { displayName: 'Kiri Coach te escribe cada semana', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
+  // Cofre del suscriptor: uno cada mes en tu isla (raro en PLUS, legendario en PRO)
+  cofreMensual: { displayName: 'Cofre mensual del suscriptor', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   debtStrategies: { displayName: 'Estrategias de deuda (Bola de nieve / Avalancha)', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   p2pLoans: { displayName: 'Préstamos entre usuarios', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   sharedDebts: { displayName: 'Deudas compartidas', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
@@ -65,6 +69,8 @@ export const MATRIZ: Record<string, VarDef> = {
   iaMensajesMes: { displayName: 'mensajes con Kiri Coach al mes', tipo: 'quantity', valores: { FREE: 5, PLUS: 150, PRO: 500 } },
   iaDictadosMes: { displayName: 'dictados por voz al mes', tipo: 'quantity', valores: { FREE: 5, PLUS: 100, PRO: 300 } },
   iaEscaneosMes: { displayName: 'escaneos de recibos al mes', tipo: 'quantity', valores: { FREE: 3, PLUS: 30, PRO: 100 } },
+  // Capullos que salvan la racha si un día no entras (lib/capullos.ts)
+  capullosSemana: { displayName: 'capullos por semana para salvar tu racha', tipo: 'quantity', valores: { FREE: 0, PLUS: 1, PRO: 2 } },
 }
 
 export const NOMBRE_PLAN: Record<Tier, string> = { FREE: 'KIRI FREE', PLUS: 'KIRI PLUS', PRO: 'KIRI PRO' }
@@ -259,11 +265,12 @@ export function inicioHistorial(meses: number, now: Date = new Date()): Date | n
 }
 
 // ─── Invitaciones ────────────────────────────────────────────────────────────
-// El amigo invitado: 30 días de KIRI PLUS gratis y, cuando se suscribe, 50% en
-// su primer mes de PLUS o 30% en PRO (solo pago mensual; se aplica en la
-// primera factura, en Authoriza). Lo que gana quien invita está en
-// lib/referidos.ts (bono de Kiri Coach, mes gratis y niveles sin tope).
-export const DESCUENTO_INVITADO: Record<'PLUS' | 'PRO', number> = { PLUS: 50, PRO: 30 }
+// El amigo invitado: 30 días de KIRI PLUS gratis y, cuando se suscribe, 30% en
+// su primer mes de PLUS o 10% en PRO (solo pago mensual; se aplica en la
+// primera factura, en Authoriza). Antes de 2026-12-09 era 50% / 30%. Lo que
+// gana quien invita está en lib/referidos.ts (bono de Kiri Coach, premios por
+// amigo, 50% en su factura cuando el amigo se suscribe y niveles sin tope).
+export const DESCUENTO_INVITADO: Record<'PLUS' | 'PRO', number> = { PLUS: 30, PRO: 10 }
 
 /** Descuento de invitado que aún puede usar (null si no llegó invitado o ya lo usó). */
 export async function descuentoInvitadoDisponible(userId: string): Promise<typeof DESCUENTO_INVITADO | null> {

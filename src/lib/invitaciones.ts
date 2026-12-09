@@ -20,7 +20,7 @@ import type { ConnectionRole } from '@prisma/client'
 import { prisma } from '../config/database.js'
 import { emitToUser, SOCKET_EVENTS } from './socket.js'
 import { pushReferralJoined, pushInviteAccepted } from './push.js'
-import { recordOnboardingAction } from './missions.js'
+import { recordOnboardingAction, recordSemanalAction } from './missions.js'
 import { DESCUENTO_INVITADO } from './planes.js'
 import { darPruebaInvitado, premiarPagoDeReferido, contarAmigos, textoFalta, PRUEBA_INVITADO_DIAS, BONO_ACTIVACION, textoBono } from './referidos.js'
 
@@ -101,6 +101,11 @@ async function conectar(code: string, userId: string): Promise<ResultadoConexion
     await prisma.connection.update({ where: { id: existente.id }, data: { status: 'ACCEPTED', role } })
   } else {
     await prisma.connection.create({ data: { requesterId: link.inviterId, addresseeId: userId, status: 'ACCEPTED', role } })
+  }
+  // Misiones: conexión nueva para los dos
+  for (const id of [link.inviterId, userId]) {
+    await recordSemanalAction(id, 'nueva_conexion')
+    await recordOnboardingAction(id, 'primera_conexion')
   }
   return { ok: true, role, inviter: link.inviter, yaConectados: false }
 }

@@ -9,7 +9,7 @@ import { checkLimit } from '../middleware/limit-enforcement.js'
 import { getUserGardenHealth } from '../lib/garden-health.js'
 import { xpDelArbol } from '../lib/jardin-juego.js'
 import { nivelDeXp } from '../lib/economia.js'
-import { todayPeriodo, recordOnboardingAction } from '../lib/missions.js'
+import { todayPeriodo, recordOnboardingAction, recordJuegoAction, recordSemanalAction } from '../lib/missions.js'
 
 const router = Router()
 router.use(authMiddleware)
@@ -180,6 +180,12 @@ router.post('/accept', validate(respondSchema), checkLimit('nConexiones'), async
       where: { id: connectionId },
       data: { status: 'ACCEPTED' },
     })
+
+    // Misiones: conexión nueva para los dos
+    for (const id of [conn.requesterId, conn.addresseeId]) {
+      await recordSemanalAction(id, 'nueva_conexion')
+      await recordOnboardingAction(id, 'primera_conexion')
+    }
 
     // Notificar al solicitante que fue aceptado
     pushInviteAccepted(conn.requesterId, conn.addressee.nombre).catch(() => {})
@@ -599,6 +605,7 @@ router.post('/:id/water', async (req: Request, res: Response): Promise<void> => 
 
     emitToUser(targetUserId, SOCKET_EVENTS.GARDEN_WATERED, { fromId: userId, fromName: waterer?.nombre ?? 'Alguien', xpGiven })
     pushGardenWatered(targetUserId, waterer?.nombre ?? 'Alguien')
+    await recordJuegoAction(userId, 'regar_amigo')
 
     res.status(201).json({ watered: true, xpGiven })
   } catch (error) {

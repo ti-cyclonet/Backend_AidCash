@@ -18,7 +18,8 @@
  */
 
 import { prisma } from '../config/database.js'
-import { pushMissionReady, pushBadgeUnlocked } from './push.js'
+import { abrirCapullos } from './capullos.js'
+import { pushMissionReady, pushBadgeUnlocked, avisar } from './push.js'
 
 /**
  * Insignias que se desbloquean por racha de días — DEBE calzar con los `id`
@@ -29,18 +30,33 @@ import { pushMissionReady, pushBadgeUnlocked } from './push.js'
 const STREAK_BADGES: { id: string; nombre: string; minStreak: number }[] = [
   { id: 'primer_periodo', nombre: 'Primer Paso', minStreak: 1 },
   { id: 'dos_periodos', nombre: 'Vas Bien', minStreak: 3 },
+  { id: 'racha_5', nombre: 'Calentando Motores', minStreak: 5 },
   { id: 'tres_periodos', nombre: 'Racha de una Semana', minStreak: 7 },
+  { id: 'racha_10', nombre: 'Diez de Diez', minStreak: 10 },
   { id: 'cuatro_periodos', nombre: 'Hábito Formado', minStreak: 14 },
+  { id: 'racha_21', nombre: 'Hábito de Hierro', minStreak: 21 },
   { id: 'seis_periodos', nombre: 'Disciplina de Acero', minStreak: 30 },
+  { id: 'racha_50', nombre: 'Medio Centenar', minStreak: 50 },
+  { id: 'racha_60', nombre: 'Dos Meses Firmes', minStreak: 60 },
   { id: 'doce_periodos', nombre: 'Leyenda Financiera', minStreak: 100 },
+  { id: 'racha_150', nombre: 'Imparable', minStreak: 150 },
+  { id: 'racha_200', nombre: 'Raíces Profundas', minStreak: 200 },
+  { id: 'racha_365', nombre: 'Un Año Contigo', minStreak: 365 },
 ]
 
 export type MissionKey =
   | 'gasto_hormiga' | 'pagar_obligacion' | 'categorizar' | 'racha_semanal'
-  | 'registrar_obligacion' | 'registrar_ingreso_real' | 'registrar_ahorro' | 'invitar_amigo'
+  | JuegoMissionKey | SemanalMissionKey
+  | OnboardingMissionKey
   | ReferralMissionKey
 export type ReferralMissionKey = 'referido_1' | 'referido_3' | 'referido_5' | 'referido_10' | 'referido_25'
-export type OnboardingMissionKey = 'registrar_obligacion' | 'registrar_ingreso_real' | 'registrar_ahorro' | 'invitar_amigo'
+export type OnboardingMissionKey =
+  | 'registrar_obligacion' | 'registrar_ingreso_real' | 'registrar_ahorro' | 'invitar_amigo'
+  | 'primer_gasto' | 'primer_riego' | 'primera_conexion'
+/** Misiones diarias del jardín (no cuentan para la racha: esa es de entrar y de la plata) */
+export type JuegoMissionKey = 'regar_arbol' | 'sacudir_50' | 'regar_amigo'
+/** Misiones de la semana además de la racha */
+export type SemanalMissionKey = 'regalar_cofre' | 'nueva_conexion'
 export type RewardType = 'xp' | 'boost'
 
 export interface MissionCatalogEntry {
@@ -57,6 +73,43 @@ export const MISSION_CATALOG: MissionCatalogEntry[] = [
   { key: 'categorizar', title: 'Organiza tus categorías', desc: 'Crea una categoría de presupuesto o asígnasela a un gasto fijo', icon: '📊', target: 1 },
 ]
 
+/** Misiones del jardín y de Social que entran al sorteo diario. */
+export const JUEGO_CATALOG: (MissionCatalogEntry & { key: JuegoMissionKey })[] = [
+  { key: 'regar_arbol', title: 'Riega tu árbol', desc: 'Dale agua a tu árbol en el Jardín', icon: '💧', target: 1 },
+  { key: 'sacudir_50', title: 'Sacude tu árbol 50 veces', desc: 'Tócalo 50 veces seguidas en el Jardín y gana su premio', icon: '🌳', target: 1 },
+  { key: 'regar_amigo', title: 'Riega el árbol de un amigo', desc: 'Visita el jardín de un amigo en Social y dale agua', icon: '🚿', target: 1 },
+]
+
+/** Cuántas salen cada día: 2 de la plata + 2 del jardín. */
+export const DIARIAS_POR_DIA = 4
+
+/** Misiones de la semana (además de "Racha perfecta"): recompensa fija. */
+export const SEMANAL_CATALOG: (MissionCatalogEntry & { key: SemanalMissionKey; rewardXp: number })[] = [
+  { key: 'regalar_cofre', title: 'Regala un cofre', desc: 'Regálale un cofre a un amigo desde la tienda del Jardín', icon: '🎁', target: 1, rewardXp: 40 },
+  { key: 'nueva_conexion', title: 'Haz una conexión nueva', desc: 'Conéctate con alguien nuevo en Social', icon: '🤝', target: 1, rewardXp: 40 },
+]
+
+/** Hash estable (FNV-1a) para sortear las misiones del día sin guardar nada. */
+function hashTexto(t: string): number {
+  let h = 2166136261
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return h >>> 0
+}
+
+function sortear<T extends { key: string }>(lista: T[], n: number, semilla: string): T[] {
+  return [...lista].sort((a, b) => hashTexto(semilla + a.key) - hashTexto(semilla + b.key)).slice(0, n)
+}
+
+/**
+ * Las misiones de hoy de un usuario: cambian cada día pero son las mismas
+ * durante todo el día. "Riega el árbol de un amigo" solo sale si tiene amigos.
+ */
+export function misionesDeHoy(userId: string, conAmigos: boolean, periodo: string = todayPeriodo()): MissionCatalogEntry[] {
+  const plata = sortear(MISSION_CATALOG, 2, `${userId}:${periodo}:plata`)
+  const juego = sortear(JUEGO_CATALOG.filter(m => conAmigos || m.key !== 'regar_amigo'), 2, `${userId}:${periodo}:juego`)
+  return [...plata, ...juego]
+}
+
 export const WEEKLY_MISSION: MissionCatalogEntry = {
   key: 'racha_semanal',
   title: 'Racha perfecta',
@@ -72,11 +125,13 @@ export const WEEKLY_MISSION: MissionCatalogEntry = {
  * cambia cada día/semana — así cada una solo se puede completar y reclamar
  * una vez en la vida del usuario, sin tocar el schema.
  */
-export const ONBOARDING_CATALOG: MissionCatalogEntry[] = [
-  { key: 'registrar_obligacion', title: 'Registra tu primera obligación', desc: 'Añade una deuda o un gasto fijo en Obligaciones', icon: '🏛️', target: 1 },
-  { key: 'registrar_ingreso_real', title: 'Registra tu sueldo real', desc: 'Registra un ingreso en Billetera para empezar a distribuir tu dinero', icon: '💰', target: 1 },
-  { key: 'registrar_ahorro', title: 'Haz tu primer aporte de ahorro', desc: 'Deposita en un bolsillo de ahorro', icon: '🐷', target: 1 },
-  { key: 'invitar_amigo', title: 'Invita a un amigo', desc: 'Envíale tu enlace de Kiri o conéctate con alguien en Social', icon: '🤝', target: 1 },
+export const ONBOARDING_CATALOG: (MissionCatalogEntry & { href: string })[] = [
+  { key: 'registrar_ingreso_real', title: 'Registra tu sueldo real', desc: 'En Gestión, toca Registrar ingreso y Kiri reparte tu plata', icon: '💰', target: 1, href: '/gestion' },
+  { key: 'registrar_obligacion', title: 'Anota tu primera obligación', desc: 'Una deuda o un gasto fijo, como el arriendo o el celular', icon: '🏛️', target: 1, href: '/obligaciones' },
+  { key: 'primer_gasto', title: 'Registra tu primer gasto', desc: 'Toca el botón + y anota algo que compraste hoy', icon: '🧾', target: 1, href: '/gestion?tab=gastos' },
+  { key: 'registrar_ahorro', title: 'Haz tu primer ahorro', desc: 'Aparta algo, aunque sea poquito, en un bolsillo de Ahorro', icon: '🐷', target: 1, href: '/ahorro' },
+  { key: 'primer_riego', title: 'Tu primer riego', desc: 'Entra al Jardín y dale agua por primera vez', icon: '💧', target: 1, href: '/jardin' },
+  { key: 'primera_conexion', title: 'Conéctate con alguien', desc: 'Agrega a un amigo, tu pareja o tu familia en Social', icon: '🤝', target: 1, href: '/social' },
 ]
 
 /**
@@ -105,6 +160,15 @@ export interface MissionView {
   target: number
   progress: number
   claimed: boolean
+  /** A dónde ir para hacerla */
+  href?: string
+}
+
+/** A dónde lleva cada misión diaria o semanal para hacerla. */
+const HREF_MISION: Partial<Record<MissionKey, string>> = {
+  gasto_hormiga: '/gestion?tab=gastos', pagar_obligacion: '/obligaciones', categorizar: '/gestion?tab=presupuesto',
+  regar_arbol: '/jardin', sacudir_50: '/jardin', regar_amigo: '/social',
+  regalar_cofre: '/jardin', nueva_conexion: '/social', racha_semanal: '/jardin',
 }
 
 // ─── Periodo ────────────────────────────────────────────────────────────────
@@ -168,8 +232,18 @@ export async function recordDailyStreak(userId: string): Promise<void> {
 
     const ayer = new Date(ahora)
     ayer.setDate(ayer.getDate() - 1)
-    const continuing = lastCheckKey === todayPeriodo(ayer)
+    let continuing = lastCheckKey === todayPeriodo(ayer)
     const today = new Date(`${todayKey}T00:00:00.000Z`)
+
+    // Faltó uno o más días: un capullo del árbol puede salvar la racha
+    let salvados = 0
+    if (!continuing && lastCheckKey && user.streakActual > 0) {
+      const perdidos = Math.round((today.getTime() - new Date(`${lastCheckKey}T00:00:00.000Z`).getTime()) / 86_400_000) - 1
+      if (perdidos >= 1 && perdidos <= 14) {
+        salvados = await abrirCapullos(userId, perdidos, weekPeriodo(ahora), today)
+        continuing = salvados > 0
+      }
+    }
 
     const newStreak = continuing ? user.streakActual + 1 : 1
     const newBest = Math.max(newStreak, user.streakMejor)
@@ -179,6 +253,14 @@ export async function recordDailyStreak(userId: string): Promise<void> {
       // xpFromRacha acumula: perder la racha ya no le quita niveles al árbol
       data: { streakActual: newStreak, streakMejor: newBest, streakUltimoCheck: today, xpFromRacha: { increment: XP_POR_DIA_RACHA } },
     })
+
+    if (salvados > 0) {
+      avisar(userId, {
+        title: salvados === 1 ? '🦋 Un capullo salvó tu racha' : `🦋 ${salvados} capullos salvaron tu racha`,
+        body: `Se abrió${salvados === 1 ? '' : 'n'} en tu árbol y tu racha sigue: ${newStreak} días. ¡Qué bueno verte!`,
+        tag: 'capullo', url: '/jardin', tipo: 'capullo',
+      }).catch(() => {})
+    }
 
     // Insignias por racha — antes esto solo pasaba dentro del incrementStreak
     // muerto del cliente, así que nunca se otorgaban solas.
@@ -312,6 +394,36 @@ export async function recordOnboardingAction(userId: string, missionKey: Onboard
   }
 }
 
+/**
+ * Misiones del jardín (regar, sacudir 50 veces, regar a un amigo): se cuentan
+ * aunque hoy no le hayan tocado, igual que las de la plata. No suman a la
+ * racha: esa la da entrar a Kiri y moverse con tu plata.
+ */
+export async function recordJuegoAction(userId: string, missionKey: JuegoMissionKey): Promise<void> {
+  try {
+    const entry = JUEGO_CATALOG.find((m) => m.key === missionKey)
+    if (!entry) return
+    const row = await getOrCreateProgress(userId, missionKey, todayPeriodo(), entry.target)
+    if (row.progress >= row.target) return
+    if (await avanzar(row.id, row.target)) pushMissionReady(userId, entry.title)
+  } catch (error) {
+    console.error('[RecordJuegoAction]', error)
+  }
+}
+
+/** Misiones de la semana: regalar un cofre, hacer una conexión nueva. */
+export async function recordSemanalAction(userId: string, missionKey: SemanalMissionKey): Promise<void> {
+  try {
+    const entry = SEMANAL_CATALOG.find((m) => m.key === missionKey)
+    if (!entry) return
+    const row = await getOrCreateProgress(userId, missionKey, weekPeriodo(), entry.target)
+    if (row.progress >= row.target) return
+    if (await avanzar(row.id, row.target)) pushMissionReady(userId, entry.title)
+  } catch (error) {
+    console.error('[RecordSemanalAction]', error)
+  }
+}
+
 /** Amigos que llegaron con tu enlace y ya usan Kiri (activos o suscritos). */
 function contarAmigosActivos(inviterId: string): Promise<number> {
   return prisma.user.count({ where: { invitedById: inviterId, OR: [{ referidoActivadoEn: { not: null } }, { primerPagoEn: { not: null } }] } })
@@ -360,21 +472,32 @@ export async function getOnboardingMissionsForUser(userId: string): Promise<Miss
   const fila = await asegurarFilas(userId, ONBOARDING_CATALOG.map(m => ({ key: m.key, periodo: ONBOARDING_PERIODO, target: m.target })))
   return ONBOARDING_CATALOG.map(m => {
     const row = fila(m.key, ONBOARDING_PERIODO)
-    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt }
+    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: m.href }
   })
 }
 
-/** Misiones de hoy + la semanal, listas para mostrar en el frontend. */
-export async function getMissionsForUser(userId: string): Promise<{ daily: MissionView[]; weekly: MissionView }> {
+/** Misiones de hoy + las de la semana, listas para mostrar en el frontend. */
+export async function getMissionsForUser(userId: string): Promise<{ daily: MissionView[]; weekly: MissionView; semanales: MissionView[] }> {
   const periodo = todayPeriodo()
+  const semana = weekPeriodo()
+
+  const amigos = await prisma.connection.count({ where: { status: 'ACCEPTED', OR: [{ requesterId: userId }, { addresseeId: userId }] } })
+  const deHoy = misionesDeHoy(userId, amigos > 0, periodo)
 
   const [fila, user] = await Promise.all([
-    asegurarFilas(userId, MISSION_CATALOG.map(m => ({ key: m.key, periodo, target: m.target }))),
+    asegurarFilas(userId, [
+      ...deHoy.map(m => ({ key: m.key, periodo, target: m.target })),
+      ...SEMANAL_CATALOG.map(m => ({ key: m.key, periodo: semana, target: m.target })),
+    ]),
     prisma.user.findUnique({ where: { id: userId }, select: { streakActual: true } }),
   ])
-  const daily = MISSION_CATALOG.map(m => {
+  const daily = deHoy.map(m => {
     const row = fila(m.key, periodo)
-    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt }
+    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: HREF_MISION[m.key] }
+  })
+  const extras: MissionView[] = SEMANAL_CATALOG.map(m => {
+    const row = fila(m.key, semana)
+    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: HREF_MISION[m.key] }
   })
 
   const week = weekPeriodo()
@@ -400,9 +523,10 @@ export async function getMissionsForUser(userId: string): Promise<{ daily: Missi
     target: WEEKLY_MISSION.target,
     progress: weeklyRow.progress,
     claimed: !!weeklyRow.claimedAt,
+    href: HREF_MISION.racha_semanal,
   }
 
-  return { daily, weekly }
+  return { daily, weekly, semanales: [weekly, ...extras] }
 }
 
 // ─── Recompensas ──────────────────────────────────────────────────────────────
@@ -461,10 +585,12 @@ export async function claimMission(userId: string, missionKey: MissionKey): Prom
   const isWeekly = missionKey === WEEKLY_MISSION.key
   const isOnboarding = ONBOARDING_CATALOG.some((m) => m.key === missionKey)
   const referral = REFERRAL_CATALOG.find((m) => m.key === missionKey)
-  const entry = isWeekly ? WEEKLY_MISSION : isOnboarding ? ONBOARDING_CATALOG.find((m) => m.key === missionKey) : referral ?? MISSION_CATALOG.find((m) => m.key === missionKey)
+  const semanal = SEMANAL_CATALOG.find((m) => m.key === missionKey)
+  const entry = isWeekly ? WEEKLY_MISSION : isOnboarding ? ONBOARDING_CATALOG.find((m) => m.key === missionKey) : referral ?? semanal
+    ?? MISSION_CATALOG.find((m) => m.key === missionKey) ?? JUEGO_CATALOG.find((m) => m.key === missionKey)
   if (!entry) return { ok: false, error: 'Misión no reconocida' }
 
-  const periodo = isWeekly ? weekPeriodo() : isOnboarding ? ONBOARDING_PERIODO : referral ? REFERRAL_PERIODO : todayPeriodo()
+  const periodo = isWeekly || semanal ? weekPeriodo() : isOnboarding ? ONBOARDING_PERIODO : referral ? REFERRAL_PERIODO : todayPeriodo()
 
   const row = await prisma.missionProgress.findUnique({
     where: { userId_missionKey_periodo: { userId, missionKey, periodo } },
@@ -482,7 +608,9 @@ export async function claimMission(userId: string, missionKey: MissionKey): Prom
       ? ONBOARDING_REWARD
       : referral
         ? { type: 'xp', amount: referral.rewardXp, weight: 100, label: `+${referral.rewardXp} XP`, icon: '💌' }
-        : pickReward()
+        : semanal
+          ? { type: 'xp', amount: semanal.rewardXp, weight: 100, label: `+${semanal.rewardXp} XP`, icon: semanal.icon }
+          : pickReward()
   const finalAmount = picked.type === 'xp' && boostActive ? picked.amount * 2 : picked.amount
 
   await prisma.$transaction([

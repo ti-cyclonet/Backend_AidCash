@@ -4,7 +4,8 @@ import { prisma } from '../config/database.js'
 import { authMiddleware } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import { resolverPlan } from '../lib/planes.js'
-import { recordDailyStreak } from '../lib/missions.js'
+import { recordDailyStreak, recordJuegoAction, recordOnboardingAction, weekPeriodo } from '../lib/missions.js'
+import { estadoCapullos } from '../lib/capullos.js'
 import { respuestaFuncion } from '../middleware/limit-enforcement.js'
 import { estadoJardin, cosecharFruto, sacudirArbol, regarArbol, premioToques } from '../lib/jardin-juego.js'
 import { estadoTienda, comprar, comprarCofre, regalarCofre, esTipoCofre, equipar, abrirCofre, cofresRegaladosPendientes, EconomiaError, TIPOS } from '../lib/economia.js'
@@ -42,10 +43,10 @@ router.get('/status', async (req: Request, res: Response): Promise<void> => {
       },
     })
 
-    const badges = await prisma.userBadge.findMany({
-      where: { userId },
-      orderBy: { unlockedAt: 'desc' },
-    })
+    const [badges, capullos] = await Promise.all([
+      prisma.userBadge.findMany({ where: { userId }, orderBy: { unlockedAt: 'desc' } }),
+      estadoCapullos(userId, weekPeriodo()).catch(() => null),
+    ])
 
     res.json({
       streak: {
@@ -54,6 +55,7 @@ router.get('/status', async (req: Request, res: Response): Promise<void> => {
         ultimoCheck: user?.streakUltimoCheck,
       },
       badges,
+      capullos,
       xpFromMissions: user?.xpFromMissions ?? 0,
       xpFromWatering: user?.xpFromWatering ?? 0,
       xpFromJardin: user?.xpFromJardin ?? 0,
@@ -217,6 +219,8 @@ router.post('/jardin/regar', async (req: Request, res: Response): Promise<void> 
   try {
     const r = await regarArbol(req.user!.userId)
     if (!r.ok) { res.status(r.status).json({ error: r.error }); return }
+    await recordJuegoAction(req.user!.userId, 'regar_arbol')
+    await recordOnboardingAction(req.user!.userId, 'primer_riego')
     res.json(r)
   } catch (error) {
     console.error('[Jardin regar]', error)
@@ -228,6 +232,7 @@ router.post('/jardin/toques', async (req: Request, res: Response): Promise<void>
   try {
     const r = await premioToques(req.user!.userId)
     if (!r.ok) { res.status(r.status).json({ error: r.error }); return }
+    await recordJuegoAction(req.user!.userId, 'sacudir_50')
     res.json(r)
   } catch (error) {
     console.error('[Jardin toques]', error)
