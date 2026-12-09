@@ -33,6 +33,7 @@ import missionsRoutes from './routes/missions.routes.js'
 import reportsRoutes from './routes/reports.routes.js'
 import connectionsRoutes from './routes/connections.routes.js'
 import sharedPocketsRoutes from './routes/shared-pockets.routes.js'
+import sharedObligationsRoutes from './routes/shared-obligations.routes.js'
 import loansRoutes from './routes/loans.routes.js'
 import externalLoansRoutes from './routes/external-loans.routes.js'
 import inviteLinksRoutes from './routes/invite-links.routes.js'
@@ -49,7 +50,9 @@ import budgetCategoriesRoutes from './routes/budget-categories.routes.js'
 import openBankingRoutes from './routes/open-banking.routes.js'
 import projectionsRoutes from './routes/projections.routes.js'
 import planSemanalRoutes from './routes/plan-semanal.routes.js'
+import resumenCoachRoutes from './routes/resumen-coach.routes.js'
 import { initPlanSemanalCron } from './cron/plan-semanal.js'
+import { initResumenCoachCron } from './cron/resumen-coach.js'
 import supportRoutes from './routes/support.routes.js'
 import notificationsRoutes from './routes/notifications.routes.js'
 import { traducirRespuestas } from './lib/i18n.js'
@@ -144,6 +147,7 @@ app.use('/api/missions', missionsRoutes)
 app.use('/api/reports', reportsRoutes)
 app.use('/api/connections', connectionsRoutes)
 app.use('/api/shared-pockets', sharedPocketsRoutes)
+app.use('/api/shared-obligations', sharedObligationsRoutes)
 app.use('/api/loans', loansRoutes)
 app.use('/api/external-loans', externalLoansRoutes)
 app.use('/api/invite-links', inviteLinksRoutes)
@@ -161,6 +165,7 @@ app.use('/api/budget-categories', budgetCategoriesRoutes)
 app.use('/api/open-banking', openBankingRoutes)
 app.use('/api/projections', projectionsRoutes)
 app.use('/api/plan-semanal', planSemanalRoutes)
+app.use('/api/resumen-coach', resumenCoachRoutes)
 app.use('/api/support', supportRoutes)
 
 // ─── Health check ─────────────────────────────────────────────────────────────
@@ -188,6 +193,7 @@ async function bootstrap() {
   initExternalLoansCron()
   initMissionRemindersCron()
   initPlanSemanalCron()
+  initResumenCoachCron()
 
   // backlog 2048: cola de conexiones por aceptar. Con el valor por defecto, en
   // la prueba de carga (100 usuarios abriendo el Dashboard a la vez) el sistema

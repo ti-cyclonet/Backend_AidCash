@@ -8,6 +8,9 @@
  * aceptado, con ese rol, sin buscar usernames ni aceptar solicitudes — y le
  * suma a las misiones de referidos de quien invitó (ver missions.ts).
  *
+ * También hay un enlace que solo invita a Kiri (`conectar = false`): quien se
+ * registra con él cuenta como referido, pero no queda en el Social de nadie.
+ *
  * Si quien abre el enlace ya tenía cuenta, puede usarlo igual para conectarse
  * directo (el enlace ya es el "sí" de quien invita), pero eso no cuenta como
  * referido: las misiones son por traer gente NUEVA a Kiri.
@@ -17,7 +20,7 @@ import type { ConnectionRole } from '@prisma/client'
 import { prisma } from '../config/database.js'
 import { emitToUser, SOCKET_EVENTS } from './socket.js'
 import { pushReferralJoined, pushInviteAccepted } from './push.js'
-import { recordOnboardingAction } from './missions.js'
+import { recordOnboardingAction, recordSemanalAction } from './missions.js'
 import { DESCUENTO_INVITADO } from './planes.js'
 import { darPruebaInvitado, premiarPagoDeReferido, contarAmigos, textoFalta, PRUEBA_INVITADO_DIAS, BONO_ACTIVACION, textoBono } from './referidos.js'
 
@@ -30,15 +33,18 @@ function nuevoCodigo(): string {
   return Array.from(bytes, (b) => alfabeto[b % alfabeto.length]).join('')
 }
 
-export async function obtenerEnlace(inviterId: string, role: ConnectionRole) {
-  const existente = await prisma.inviteLink.findUnique({ where: { inviterId_role: { inviterId, role } } })
+export async function obtenerEnlace(inviterId: string, role: ConnectionRole, conectar = true) {
+  // Sin conexión el rol no importa: siempre se guarda como FRIEND
+  if (!conectar) role = 'FRIEND'
+  const clave = { inviterId_role_conectar: { inviterId, role, conectar } }
+  const existente = await prisma.inviteLink.findUnique({ where: clave })
   if (existente) return existente
   for (let intento = 0; intento < 5; intento++) {
     try {
-      return await prisma.inviteLink.create({ data: { inviterId, role, code: nuevoCodigo() } })
+      return await prisma.inviteLink.create({ data: { inviterId, role, conectar, code: nuevoCodigo() } })
     } catch (e) {
       // Colisión de código (o carrera creando el mismo rol) — reintentar
-      const otro = await prisma.inviteLink.findUnique({ where: { inviterId_role: { inviterId, role } } })
+      const otro = await prisma.inviteLink.findUnique({ where: clave })
       if (otro) return otro
       if (intento === 4) throw e
     }
@@ -52,7 +58,7 @@ export async function infoPublicaEnlace(code: string) {
     include: { inviter: { select: { id: true, nombre: true, username: true, avatarUrl: true } } },
   })
   if (!link) return null
-  return { code: link.code, role: link.role, inviter: link.inviter }
+  return { code: link.code, role: link.role, conectar: link.conectar, inviter: link.inviter }
 }
 
 /**
@@ -68,7 +74,7 @@ async function rolEfectivo(role: ConnectionRole, a: string, b: string): Promise<
 }
 
 type ResultadoConexion =
-  | { ok: true; role: ConnectionRole; inviter: { id: string; nombre: string }; yaConectados: boolean }
+  | { ok: true; role: ConnectionRole; inviter: { id: string; nombre: string }; yaConectados: boolean; sinConexion?: boolean }
   | { ok: false; error: string; status: number }
 
 /** Conecta a `userId` con quien creó el enlace (ACEPTADA de una). */
@@ -79,6 +85,8 @@ async function conectar(code: string, userId: string): Promise<ResultadoConexion
   })
   if (!link) return { ok: false, error: 'Este enlace de invitación no existe', status: 404 }
   if (link.inviterId === userId) return { ok: false, error: 'Este es tu propio enlace de invitación', status: 400 }
+  // Enlace que solo invita a Kiri: no se crea ninguna conexión
+  if (!link.conectar) return { ok: true, role: link.role, inviter: link.inviter, yaConectados: false, sinConexion: true }
 
   const existente = await prisma.connection.findFirst({
     where: { OR: [{ requesterId: link.inviterId, addresseeId: userId }, { requesterId: userId, addresseeId: link.inviterId }] },
@@ -93,6 +101,11 @@ async function conectar(code: string, userId: string): Promise<ResultadoConexion
     await prisma.connection.update({ where: { id: existente.id }, data: { status: 'ACCEPTED', role } })
   } else {
     await prisma.connection.create({ data: { requesterId: link.inviterId, addresseeId: userId, status: 'ACCEPTED', role } })
+  }
+  // Misiones: conexión nueva para los dos
+  for (const id of [link.inviterId, userId]) {
+    await recordSemanalAction(id, 'nueva_conexion')
+    await recordOnboardingAction(id, 'primera_conexion')
   }
   return { ok: true, role, inviter: link.inviter, yaConectados: false }
 }
@@ -133,6 +146,7 @@ export async function acreditarReferido(nuevoUsuarioId: string): Promise<void> {
       select: { role: true },
     })
     const role = conn?.role ?? 'FRIEND'
+    const rolTexto = conn ? ROLE_LABEL[role] : null
     await recordOnboardingAction(inviterId, 'invitar_amigo')
 
     // El invitado: 30 días de KIRI PLUS gratis (una sola vez). Quien invita
@@ -143,10 +157,10 @@ export async function acreditarReferido(nuevoUsuarioId: string): Promise<void> {
     emitToUser(inviterId, SOCKET_EVENTS.REFERRAL_JOINED, {
       nombre: nuevo.nombre,
       role,
-      message: `¡${nuevo.nombre} entró con tu enlace! Ya está en tus conexiones como ${ROLE_LABEL[role]}. Cuando registre sus primeros movimientos, los dos ganan ${textoBono(BONO_ACTIVACION)} de Kiri Coach. ${textoFalta(c)}`,
+      message: `¡${nuevo.nombre} entró con tu enlace!${rolTexto ? ` Ya está en tus conexiones como ${rolTexto}.` : ''} Cuando registre sus primeros movimientos, los dos ganan ${textoBono(BONO_ACTIVACION)} de Kiri Coach. ${textoFalta(c)}`,
       route: '/mi-plan#invita',
     })
-    pushReferralJoined(inviterId, nuevo.nombre, ROLE_LABEL[role]).catch(() => {})
+    pushReferralJoined(inviterId, nuevo.nombre, rolTexto).catch(() => {})
   } catch (error) {
     console.error('[Invitacion] Error al acreditar referido:', error)
   }
@@ -155,7 +169,7 @@ export async function acreditarReferido(nuevoUsuarioId: string): Promise<void> {
 /** Usuario que YA tenía cuenta y abre el enlace: se conecta directo. */
 export async function aceptarEnlaceExistente(code: string, userId: string): Promise<ResultadoConexion> {
   const r = await conectar(code, userId)
-  if (r.ok && !r.yaConectados) {
+  if (r.ok && !r.yaConectados && !r.sinConexion) {
     const yo = await prisma.user.findUnique({ where: { id: userId }, select: { nombre: true } })
     pushInviteAccepted(r.inviter.id, yo?.nombre ?? 'Alguien').catch(() => {})
     emitToUser(r.inviter.id, SOCKET_EVENTS.INVITE_ACCEPTED, {

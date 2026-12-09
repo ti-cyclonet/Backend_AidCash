@@ -19,6 +19,9 @@ const contratos = new Map<string, string>()
 const mesesPedidos: { correo: string; meses: number; conClave: boolean }[] = []
 // Correos para los que "free-months" falla (Authoriza caído en ese momento)
 const freeMonthsCaido = new Set<string>()
+// Descuentos en la próxima factura que Kiri pidió (correo → % acumulado) y los caídos
+const descuentos = new Map<string, number>()
+const descuentoCaido = new Set<string>()
 
 const mock = http.createServer((req, res) => {
   let data = ''
@@ -42,6 +45,17 @@ const mock = http.createServer((req, res) => {
       const { months } = JSON.parse(data || '{}')
       mesesPedidos.push({ correo, meses: months, conClave: req.headers['x-internal-key'] === CLAVE })
       return json(200, contratos.get(correo) ? { applied: true, freeMonthsCredit: months } : { applied: false, reason: 'sin_contrato' })
+    }
+    const dc = req.url?.match(/^\/api\/contracts\/tenant\/([^/]+)\/invoice-discount/)
+    if (dc && req.method === 'POST') {
+      const correo = decodeURIComponent(dc[1])
+      if (descuentoCaido.has(correo) || req.headers['x-internal-key'] !== CLAVE) return json(500, {})
+      if (!contratos.get(correo)) return json(200, { applied: false, reason: 'sin_contrato' })
+      const { pct, maxPct } = JSON.parse(data || '{}')
+      const actual = descuentos.get(correo) ?? 0
+      if (actual >= maxPct) return json(200, { applied: false, reason: 'tope', nextInvoiceDiscountPct: actual })
+      descuentos.set(correo, Math.min(maxPct, actual + pct))
+      return json(200, { applied: true, nextInvoiceDiscountPct: descuentos.get(correo) })
     }
     json(404, {})
   })
@@ -123,6 +137,10 @@ async function main() {
     check('Beto gana +20 mensajes, +10 dictados y +5 escaneos', bB.coach === 20 && bB.dictado === 10 && bB.escaneo === 5, bB)
     const bA = await bonos(Ana.id)
     check('Ana gana el mismo bono, más 20 mensajes del nivel de 1 amigo', bA.coach === 40 && bA.dictado === 10 && bA.escaneo === 5, bA)
+    const ana = await prisma.user.findUnique({ where: { id: Ana.id }, select: { monedas: true, capullosGanados: true } })
+    check('Por Beto, Ana (FREE) gana +150 monedas y 1 capullo para su racha', ana?.monedas === 150 && ana?.capullosGanados === 1, ana)
+    check('…y un cofre raro en su isla', !!(await prisma.userChest.findUnique({ where: { userId_origen_refId: { userId: Ana.id, origen: 'invitado', refId: Beto.id } } })))
+    check('Ana está en FREE: no se pide descuento en factura', !descuentos.has(Ana.correo))
     check('…y la insignia "Primer brote"', !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: Ana.id, badgeId: 'ref_primer_brote' } } })))
     await recordMissionAction(Beto.id, 'gasto_hormiga')
     check('Más movimientos no repiten el bono', (await bonos(Beto.id)).coach === 20 && (await bonos(Ana.id)).coach === 40)
@@ -185,24 +203,38 @@ async function main() {
     const Quin = await crear('Quin', { invitedById: Pedro.id, isActive: true })
     mesesPedidos.length = 0
     await pagada(Quin, 'Q-1')
-    check('Pedro paga PLUS → Kiri pide 1 mes gratis en su contrato (con la clave interna)', mesesPedidos.length === 1 && mesesPedidos[0].correo === Pedro.correo && mesesPedidos[0].meses === 1 && mesesPedidos[0].conClave, mesesPedidos)
-    check('…y no le presta días de PLUS (ya lo paga)', (await dias(Pedro.id)) === 0)
+    check('Quin se suscribe → Pedro (paga PLUS) gana 10% por amigo activo + 50% por la suscripción = 60%', descuentos.get(Pedro.correo) === 60, descuentos.get(Pedro.correo))
+    check('…ya no se pide un mes gratis ni se le prestan días de PLUS', mesesPedidos.length === 0 && (await dias(Pedro.id)) === 0, mesesPedidos)
     const premioPedro = await prisma.referidoPremio.findUnique({ where: { userId_clave: { userId: Pedro.id, clave: `pago:${Quin.id}` } } })
-    check('…el premio dice "1 mes gratis de KIRI PLUS en tu próxima factura"', premioPedro?.premio === '1 mes gratis de KIRI PLUS en tu próxima factura' && premioPedro.estado === 'entregado', premioPedro?.premio)
+    check('…el premio dice "50% de descuento en tu próxima factura"', /^50% de descuento en tu próxima factura/.test(premioPedro?.premio ?? '') && premioPedro?.estado === 'entregado', premioPedro?.premio)
+    const pDesc = await prisma.referidoPremio.findUnique({ where: { userId_clave: { userId: Pedro.id, clave: `descuento:${Quin.id}` } } })
+    check('…y el 10% por amigo activo queda entregado', pDesc?.estado === 'entregado' && /10% de descuento/.test(pDesc.premio), pDesc?.premio)
+    for (const n of ['Q2', 'Q3', 'Q4', 'Q5', 'Q6']) await amigoActivo(n, Pedro.id)
+    check('Más amigos activos no suben el 10% por amigo por encima del tope de 50% (queda en 60%)', descuentos.get(Pedro.correo) === 60, descuentos.get(Pedro.correo))
+    const pedro = await prisma.user.findUnique({ where: { id: Pedro.id }, select: { capullosGanados: true, monedas: true } })
+    check('…pero Pedro sí gana 6 capullos y 900 monedas', pedro?.capullosGanados === 6 && pedro?.monedas === 900, pedro)
+    const Q7 = await crear('Q7', { invitedById: Pedro.id, isActive: true })
+    await pagada(Q7, 'Q-7')
+    check('Otra suscripción: 60% + 50% se queda en 100% (un mes gratis)', descuentos.get(Pedro.correo) === 100, descuentos.get(Pedro.correo))
+    const Q8 = await crear('Q8', { invitedById: Pedro.id, isActive: true })
+    await pagada(Q8, 'Q-8')
+    check('Con la próxima factura ya gratis, la siguiente suscripción da 1 mes gratis', mesesPedidos.some(m => m.correo === Pedro.correo && m.meses === 1), mesesPedidos)
 
     // ── Authoriza no responde: queda pendiente y se reintenta ──
     const Rosa = await crear('Rosa')
     contratos.set(Rosa.correo, 'KIRI PRO')
-    freeMonthsCaido.add(Rosa.correo)
+    descuentoCaido.add(Rosa.correo)
     const Saul = await crear('Saul', { invitedById: Rosa.id, isActive: true })
     await pagada(Saul, 'S-1')
     const pend = await prisma.referidoPremio.findUnique({ where: { userId_clave: { userId: Rosa.id, clave: `pago:${Saul.id}` } } })
-    check('Authoriza caído → el mes gratis de Rosa queda pendiente', pend?.estado === 'pendiente', pend?.estado)
-    freeMonthsCaido.delete(Rosa.correo)
+    const pendD = await prisma.referidoPremio.findUnique({ where: { userId_clave: { userId: Rosa.id, clave: `descuento:${Saul.id}` } } })
+    check('Authoriza caído → el 50% y el 10% de Rosa quedan pendientes', pend?.estado === 'pendiente' && pendD?.estado === 'pendiente', [pend?.estado, pendD?.estado])
+    descuentoCaido.delete(Rosa.correo)
     mesesPedidos.length = 0
     await reintentarPendientes(Rosa.id)
     const ok = await prisma.referidoPremio.findUnique({ where: { userId_clave: { userId: Rosa.id, clave: `pago:${Saul.id}` } } })
-    check('…al reintentar se entrega en su factura', ok?.estado === 'entregado' && mesesPedidos.some(m => m.correo === Rosa.correo), ok?.estado)
+    const okD = await prisma.referidoPremio.findUnique({ where: { userId_clave: { userId: Rosa.id, clave: `descuento:${Saul.id}` } } })
+    check('…al reintentar se entregan los dos: 60% en su próxima factura (sin pedir meses gratis)', ok?.estado === 'entregado' && okD?.estado === 'entregado' && descuentos.get(Rosa.correo) === 60 && mesesPedidos.length === 0, { pct: descuentos.get(Rosa.correo), meses: mesesPedidos })
 
     // ── Plan PRO ganado encima de un PLUS pagado ──
     const Tere = await crear('Tere', { pruebaProHasta: new Date(Date.now() + 10 * 86_400_000) })

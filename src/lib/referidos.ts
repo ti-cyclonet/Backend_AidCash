@@ -10,13 +10,16 @@
  * Ahora hay premios en dos momentos y niveles sin tope:
  *
  *  1. El amigo llega con el enlace → 30 días de KIRI PLUS gratis (y, cuando se
- *     suscriba, 50% en su primer mes de PLUS o 30% en PRO, como antes).
+ *     suscriba, 30% en su primer mes de PLUS o 10% en PRO).
  *  2. El amigo se ACTIVA (3 movimientos en 2 días distintos) → los dos ganan
- *     +20 mensajes, +10 dictados y +5 escaneos de Kiri Coach. Barato para
- *     Kiri y se siente al instante.
- *  3. El amigo PAGA su primera factura → quien invitó gana 1 mes gratis de su
- *     plan: si ya paga PLUS o PRO, en su próxima factura (Authoriza); si está
- *     en FREE, 30 días de KIRI PLUS.
+ *     +20 mensajes, +10 dictados y +5 escaneos de Kiri Coach. Además quien
+ *     invitó gana, en cualquier plan, +150 monedas, un cofre raro y 1 capullo
+ *     que salva su racha (lib/capullos.ts); y si ya paga PLUS o PRO, 10% de
+ *     descuento en su próxima factura por cada amigo, hasta 50% (Authoriza).
+ *  3. El amigo PAGA su primera factura → si quien invitó ya paga PLUS o PRO,
+ *     gana 50% de descuento en su próxima factura (Authoriza; junto con el 10%
+ *     por amigo nunca pasa de un mes gratis). Si está en FREE, 30 días de
+ *     KIRI PLUS. Antes de 2026-12-09 era 1 mes gratis de su plan.
  *  4. Niveles por amigos activos (ver NIVELES_REFERIDOS). Los dos más grandes
  *     piden además algunos amigos con plan pago, para que no se puedan ganar
  *     con cuentas falsas.
@@ -32,6 +35,8 @@ import { avisar } from './push.js'
 import { resolverPlan, invalidarPlan, NOMBRE_PLAN, type Tier } from './planes.js'
 import { authorizaInternalHeaders } from './legal.js'
 import { periodoIA } from '../middleware/limit-enforcement.js'
+import { ABONOS, premiarAmigoActivo, sinFallar } from './economia.js'
+import { darCapullos } from './capullos.js'
 
 // ─── Reglas ──────────────────────────────────────────────────────────────────
 
@@ -40,6 +45,13 @@ export const PRUEBA_INVITADO_DIAS = 30
 export const DIAS_MES_GANADO = 30
 /** Cuándo un invitado "ya usa Kiri" */
 export const ACTIVACION = { movimientos: 3, dias: 2 }
+
+/** Quien ya paga: % de descuento en la próxima factura por cada amigo activo, y el tope */
+export const DESCUENTO_POR_AMIGO = { pct: 10, tope: 50 }
+/** Quien ya paga: % en su próxima factura cuando un amigo se suscribe (tope 100% = un mes gratis) */
+export const DESCUENTO_POR_SUSCRIPCION = { pct: 50, tope: 100 }
+/** Capullos que se guardan por cada amigo activo */
+export const CAPULLOS_POR_AMIGO = 1
 
 export type BonoIA = { coach?: number; dictado?: number; escaneo?: number }
 export const BONO_ACTIVACION: Required<BonoIA> = { coach: 20, dictado: 10, escaneo: 5 }
@@ -157,6 +169,34 @@ async function mesesGratisEnFactura(userId: string, meses: number): Promise<{ ap
   }
 }
 
+/**
+ * +10% en la próxima factura del contrato pago (Authoriza, tope 50%).
+ * null = Authoriza no respondió (queda pendiente y se reintenta).
+ */
+async function descuentoEnFactura(userId: string, regla: { pct: number; tope: number } = DESCUENTO_POR_AMIGO): Promise<{ applied: boolean; pct?: number; tope?: boolean } | null> {
+  try {
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { correo: true } })
+    if (!u) return { applied: false }
+    const check = await fetch(`${env.AUTHORIZA_API_URL}/api/auth/check-email`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: u.correo }),
+      signal: AbortSignal.timeout(6000),
+    })
+    if (!check.ok) return null
+    const cd = await check.json() as { exists?: boolean; userId?: string }
+    if (!cd.exists || !cd.userId) return { applied: false }
+    const r = await fetch(`${env.AUTHORIZA_API_URL}/api/contracts/tenant/${cd.userId}/invoice-discount`, {
+      method: 'POST', headers: authorizaInternalHeaders(),
+      body: JSON.stringify({ pct: regla.pct, maxPct: regla.tope, application: 'Kiri' }),
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!r.ok) return null
+    const d = await r.json() as { applied?: boolean; reason?: string; nextInvoiceDiscountPct?: number }
+    return { applied: !!d.applied, pct: d.nextInvoiceDiscountPct, tope: d.reason === 'tope' }
+  } catch {
+    return null
+  }
+}
+
 /** Alarga un plan prestado (PLUS o PRO) desde hoy o desde donde termine el actual. */
 export async function alargarPrestado(userId: string, tier: 'PLUS' | 'PRO', dias: number) {
   const campo = tier === 'PRO' ? 'pruebaProHasta' : 'pruebaPlusHasta'
@@ -222,7 +262,7 @@ export function siguienteNivel(c: ConteoAmigos) {
 /** "Te falta 1 amigo para: 1 mes gratis de tu plan" (mismo formato que la app, para traducirlo). */
 export function textoFalta(c: ConteoAmigos): string {
   const s = siguienteNivel(c)
-  if (!s) return 'Ya ganaste todos los niveles: cada amigo nuevo te sigue dando su bono y tu mes gratis.'
+  if (!s) return 'Ya ganaste todos los niveles: cada amigo nuevo te sigue dando sus premios.'
   if (s.faltanAmigos > 0) return s.faltanAmigos === 1 ? `Te falta 1 amigo para: ${s.titulo}` : `Te faltan ${s.faltanAmigos} amigos para: ${s.titulo}`
   return s.faltanPagados === 1 ? `Te falta 1 amigo con plan pago para: ${s.titulo}` : `Te faltan ${s.faltanPagados} amigos con plan pago para: ${s.titulo}`
 }
@@ -319,15 +359,51 @@ async function activar(userId: string, nombre: string, inviterId: string): Promi
     await darBonoIA(userId, BONO_ACTIVACION, 'activacion')
     avisarReferido(userId, `🎉 Ganaste ${bono} de Kiri Coach`, `Por empezar a usar Kiri con el enlace de ${inviter?.nombre ?? 'tu amigo'}. ${inviter?.nombre ?? 'Tu amigo'} también ganó.`, '/mi-plan')
   }
-  if (await reservarPremio(inviterId, `activacion:${userId}`, `${bono} de Kiri Coach`, { amigo: nombre })) {
+  if (await reservarPremio(inviterId, `activacion:${userId}`, `${bono} de Kiri Coach, +${ABONOS.amigo.monedas} monedas, un cofre raro y ${CAPULLOS_POR_AMIGO} capullo`, { amigo: nombre })) {
     await darBonoIA(inviterId, BONO_ACTIVACION, 'activacion')
+    // Para cualquier plan: monedas, un cofre raro para la isla y un capullo que salva la racha
+    await sinFallar('premio amigo activo', () => premiarAmigoActivo(inviterId, userId))
+    await darCapullos(inviterId, CAPULLOS_POR_AMIGO)
+    const descuento = await darDescuentoPorAmigo(inviterId, userId, nombre)
     const c = await contarAmigos(inviterId)
-    avisarReferido(inviterId, `🌱 ${nombre} ya usa Kiri con tu enlace`, `Ganaron los dos ${bono} de Kiri Coach. Llevas ${c.activos} ${c.activos === 1 ? 'amigo activo' : 'amigos activos'}: ${textoFalta(c)}`)
+    avisarReferido(
+      inviterId,
+      `🌱 ${nombre} ya usa Kiri con tu enlace`,
+      `Te llevas +${ABONOS.amigo.monedas} monedas, un cofre raro, un capullo para tu racha y ${bono} de Kiri Coach${descuento ? `, y ${descuento}` : ''}. ${textoFalta(c)}`,
+    )
   }
   const { syncReferralMissions } = await import('./missions.js')
   await syncReferralMissions(inviterId)
   await revisarNiveles(inviterId)
   return true
+}
+
+/**
+ * Quien ya paga PLUS o PRO: +10% en su próxima factura por este amigo (tope
+ * 50%). Devuelve el texto para el aviso, o null si no aplica.
+ */
+async function darDescuentoPorAmigo(inviterId: string, amigoId: string, nombre: string): Promise<string | null> {
+  if (!(await planPagado(inviterId).catch(() => null))) return null
+  const texto = `${DESCUENTO_POR_AMIGO.pct}% de descuento en tu próxima factura`
+  const id = await reservarPremio(inviterId, `descuento:${amigoId}`, texto, { amigo: nombre, tipo: 'descuento_factura' })
+  if (!id) return null
+  const r = await descuentoEnFactura(inviterId)
+  if (r === null) {
+    // Authoriza no respondió: queda pendiente y se reintenta al abrir Mi plan
+    await prisma.referidoPremio.update({ where: { id }, data: { estado: 'pendiente' } })
+    return texto
+  }
+  if (r.tope) {
+    await prisma.referidoPremio.update({ where: { id }, data: { estado: 'entregado', premio: `Ya tienes el ${r.pct ?? DESCUENTO_POR_AMIGO.tope}% de descuento en tu próxima factura` } })
+    return null
+  }
+  if (!r.applied) {
+    await prisma.referidoPremio.update({ where: { id }, data: { estado: 'entregado', premio: 'Descuento en factura (sin plan pago)' } })
+    return null
+  }
+  const premio = r.pct && r.pct > DESCUENTO_POR_AMIGO.pct ? `${texto} (llevas ${r.pct}%)` : texto
+  await prisma.referidoPremio.update({ where: { id }, data: { estado: 'entregado', premio } })
+  return premio
 }
 
 /** Revisa a los invitados de alguien que aún no cuentan (al abrir Mi plan). */
@@ -351,10 +427,10 @@ export async function premiarPagoDeReferido(userId: string): Promise<{ premiado:
   const inviterId = u.invitedById
   if (!u.referidoActivadoEn) await activar(userId, u.nombre, inviterId)
 
-  const id = await reservarPremio(inviterId, `pago:${userId}`, '1 mes gratis de tu plan', { amigo: u.nombre })
+  const id = await reservarPremio(inviterId, `pago:${userId}`, `${DESCUENTO_POR_SUSCRIPCION.pct}% de descuento en tu próxima factura`, { amigo: u.nombre })
   if (!id) return { premiado: false, inviterId }
-  const r = await darMeses(inviterId, 'mes_plan', 1)
-  await prisma.referidoPremio.update({ where: { id }, data: { premio: r.texto, estado: r.pendiente ? 'pendiente' : 'entregado', detalle: { amigo: u.nombre, tipo: 'mes_plan', meses: 1 } } })
+  const r = await darPremioSuscripcion(inviterId)
+  await prisma.referidoPremio.update({ where: { id }, data: { premio: r.texto, estado: r.pendiente ? 'pendiente' : 'entregado', detalle: r.detalle({ amigo: u.nombre }) } })
   const { syncReferralMissions } = await import('./missions.js')
   await syncReferralMissions(inviterId)
   const c = await contarAmigos(inviterId)
@@ -363,10 +439,37 @@ export async function premiarPagoDeReferido(userId: string): Promise<{ premiado:
   return { premiado: true, inviterId, premio: r.texto }
 }
 
+/**
+ * El amigo se suscribió: quien ya paga gana 50% en su próxima factura; quien
+ * está en FREE (o no tiene contrato propio), 30 días de KIRI PLUS. Si su
+ * próxima factura ya está cubierta al 100%, el premio pasa a 1 mes gratis.
+ */
+async function darPremioSuscripcion(inviterId: string): Promise<{ texto: string; pendiente: boolean; detalle: (x: { amigo: string }) => Prisma.InputJsonValue }> {
+  const s = DESCUENTO_POR_SUSCRIPCION
+  const comoDescuento = (texto: string, pendiente: boolean) => ({ texto, pendiente, detalle: (x: { amigo: string }) => ({ ...x, tipo: 'descuento_factura', pct: s.pct, tope: s.tope }) })
+  const comoMes = (r: { texto: string; pendiente: boolean }) => ({ ...r, detalle: (x: { amigo: string }) => ({ ...x, tipo: 'mes_plan', meses: 1 }) })
+  const texto = `${s.pct}% de descuento en tu próxima factura`
+  if (await planPagado(inviterId).catch(() => null)) {
+    const r = await descuentoEnFactura(inviterId, s)
+    if (r === null) return comoDescuento(texto, true)
+    if (r.applied) return comoDescuento(r.pct && r.pct > s.pct ? `${texto} (llevas ${r.pct}%)` : texto, false)
+    if (r.tope) return comoMes(await darMeses(inviterId, 'mes_plan', 1))
+    // Authoriza no encontró un contrato pago propio: se presta PLUS en Kiri
+  }
+  await alargarPrestado(inviterId, 'PLUS', DIAS_MES_GANADO)
+  return comoMes({ texto: `${DIAS_MES_GANADO} días de KIRI PLUS`, pendiente: false })
+}
+
 /** Reintenta los meses gratis que Authoriza no alcanzó a confirmar. */
 export async function reintentarPendientes(userId: string): Promise<void> {
   const pendientes = await prisma.referidoPremio.findMany({ where: { userId, estado: 'pendiente' }, take: 5 })
   for (const p of pendientes) {
+    const det = p.detalle as { tipo?: string; pct?: number; tope?: number } | null
+    if (det?.tipo === 'descuento_factura') {
+      const r = await descuentoEnFactura(userId, det.pct && det.tope ? { pct: det.pct, tope: det.tope } : DESCUENTO_POR_AMIGO)
+      if (r !== null) await prisma.referidoPremio.update({ where: { id: p.id }, data: { estado: 'entregado' } })
+      continue
+    }
     const premios = ((p.detalle as { premios?: PremioNivel[] } | null)?.premios ?? [{ tipo: 'mes_plan' }])
       .filter((x): x is Extract<PremioNivel, { tipo: 'mes_plan' | 'meses_pro' }> => x.tipo === 'mes_plan' || x.tipo === 'meses_pro')
     let pendiente = false
@@ -412,6 +515,12 @@ export async function resumenReferidos(userId: string) {
       clave: p.clave, premio: p.premio, pendiente: p.estado === 'pendiente', fecha: p.createdAt.toISOString(),
       amigo: (p.detalle as { amigo?: string } | null)?.amigo ?? null,
     })),
-    reglas: { pruebaAmigoDias: PRUEBA_INVITADO_DIAS, bonoActivacion: BONO_ACTIVACION, activacion: ACTIVACION },
+    reglas: {
+      pruebaAmigoDias: PRUEBA_INVITADO_DIAS, bonoActivacion: BONO_ACTIVACION, activacion: ACTIVACION,
+      porAmigo: { monedas: ABONOS.amigo.monedas, cofre: 'raro', capullos: CAPULLOS_POR_AMIGO },
+      descuentoPorAmigo: DESCUENTO_POR_AMIGO,
+      descuentoPorSuscripcion: DESCUENTO_POR_SUSCRIPCION,
+      pagaPlan: !!(await planPagado(userId).catch(() => null)),
+    },
   }
 }

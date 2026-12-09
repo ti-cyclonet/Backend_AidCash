@@ -24,6 +24,7 @@ const updateSchema = z.object({
   monto: z.number().min(1, 'El monto debe ser mayor a 0').optional(),
   temporalidad: z.enum(['una_vez', 'definido', 'indefinido']).optional(),
   mesesRestantes: z.number().int().min(1).nullable().optional(),
+  fechaRecepcion: z.string().nullable().optional(),
 }).strict()
 
 // ─── GET /extra-incomes ───────────────────────────────────────────────────────
@@ -79,9 +80,14 @@ router.patch('/:id', validate(updateSchema), async (req: Request, res: Response)
       return
     }
 
+    // fechaRecepcion llega como "YYYY-MM-DD" (o null para quitarla)
+    const { fechaRecepcion, ...resto } = req.body
     const income = await prisma.extraIncome.update({
       where: { id },
-      data: req.body,
+      data: {
+        ...resto,
+        ...(fechaRecepcion !== undefined && { fechaRecepcion: fechaRecepcion ? new Date(fechaRecepcion) : null }),
+      },
     })
 
     res.json({ extraIncome: income })

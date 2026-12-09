@@ -76,7 +76,7 @@ export function partirEnSemanas(inicio: Date, fin: Date, n: number) {
 // ─── Distribución (misma fórmula que Frontend lib/distribucion-billetera.ts) ──
 
 /** Ahorro sugerido del periodo sobre un saldo: 5/10/15/20 % según lo que deje libre de obligaciones. */
-function ahorroSugerido(saldo: number, obligaciones: number) {
+export function ahorroSugerido(saldo: number, obligaciones: number) {
   if (saldo <= 0 || obligaciones >= saldo) return 0
   const remanente = saldo - obligaciones
   const remanentePct = (remanente / saldo) * 100
@@ -90,11 +90,16 @@ function ahorroSugerido(saldo: number, obligaciones: number) {
  * de ahorrar (saldo + `yaAhorrado` en el periodo): si no, al ahorrar lo
  * sugerido el saldo baja y se volvía a sugerir un % del saldo nuevo, como si
  * no hubiera ahorrado nada.
+ *
+ * `metaIngresos` = suma del ahorro sugerido de cada ingreso del periodo (ver
+ * `ahorroDeUnIngreso`). Si ya se ahorró lo pedido y luego se gastó, el saldo
+ * baja y la fórmula sobre el saldo daría 0 aunque entre plata nueva: con la
+ * suma por ingreso, cada ingreso vuelve a pedir su parte.
  */
-export function disponibleParaGastar(saldo: number, obligaciones: number, yaAhorrado = 0) {
+export function disponibleParaGastar(saldo: number, obligaciones: number, yaAhorrado = 0, metaIngresos = 0) {
   const remanente = Math.max(0, saldo - obligaciones)
   const ahorrado = Math.max(0, yaAhorrado)
-  const metaAhorro = ahorroSugerido(saldo + ahorrado, obligaciones)
+  const metaAhorro = Math.max(ahorroSugerido(saldo + ahorrado, obligaciones), Math.max(0, metaIngresos))
   if (saldo <= 0 || obligaciones >= saldo) return { remanente, ahorro: 0, metaAhorro, ahorrado, libre: 0, sobrecargado: obligaciones > 0 && obligaciones >= saldo }
   const ahorro = Math.min(Math.max(0, metaAhorro - ahorrado), remanente)
   return { remanente, ahorro, metaAhorro, ahorrado, libre: Math.max(0, remanente - ahorro), sobrecargado: false }
@@ -123,6 +128,31 @@ export async function semanasEnRango(userId: string, desde: Date, hasta: Date) {
     meta: redondear(Number(f.meta)), gastado: f.gastado != null ? redondear(Number(f.gastado)) : null,
     estado: f.estado, monedas: f.monedas, congelada: f.congelada,
   }))
+}
+
+/**
+ * Ahorro sugerido de un ingreso nuevo: el % que le toca según las obligaciones
+ * que el saldo que ya había no alcanza a cubrir. Ej.: con todo pagado, un
+ * ingreso de 300.000 pide 60.000 (20 %).
+ */
+export function ahorroDeUnIngreso(monto: number, saldoAntes: number, obligacionesPendientes: number) {
+  const porCubrir = Math.max(0, obligacionesPendientes - Math.max(0, saldoAntes))
+  return Math.round(ahorroSugerido(monto, porCubrir) * 100) / 100
+}
+
+/** Suma del ahorro sugerido de los ingresos registrados en el rango (sin avances). */
+async function metaDeIngresosEnRango(userId: string, inicio: Date, fin: Date) {
+  const r = await prisma.incomeRecord.aggregate({
+    where: { userId, createdAt: { gte: inicio, lt: fin }, tipo: { not: 'avance' } },
+    _sum: { ahorroSugerido: true },
+  })
+  return Number(r._sum.ahorroSugerido ?? 0)
+}
+
+/** Meta de ahorro por ingresos del periodo de cobro actual (para la distribución de Billetera). */
+export async function metaAhorroIngresosDelPeriodo(userId: string, frecuenciaIngreso: string | null, diasPago: number[] | null, now: Date = new Date()) {
+  const { inicio, fin } = rangoDeCobro(frecuenciaIngreso === 'quincenal' ? 'quincenal' : 'mensual', diasPago ?? [], now)
+  return metaDeIngresosEnRango(userId, inicio, fin)
 }
 
 /** Lo ahorrado en el periodo de cobro actual (para la distribución de Billetera). */
@@ -297,8 +327,8 @@ export async function planSemanal(userId: string, obligacionesCliente: number, n
   const saldo = Number(user.cashBalance)
   const obligaciones = Math.max(0, Math.min(Number.isFinite(obligacionesCliente) ? obligacionesCliente : 0, 1e12))
   // Lo ya ahorrado en este periodo cuenta para la meta de ahorro (no se vuelve a pedir)
-  const ahorrado = await ahorradoEnRango(userId, inicio, fin)
-  const dist = disponibleParaGastar(saldo, obligaciones, ahorrado)
+  const [ahorrado, metaIngresos] = await Promise.all([ahorradoEnRango(userId, inicio, fin), metaDeIngresosEnRango(userId, inicio, fin)])
+  const dist = disponibleParaGastar(saldo, obligaciones, ahorrado, metaIngresos)
 
   const gastos = await prisma.impulseExpense.findMany({
     where: { userId, createdAt: { gte: inicio, lt: fin } },
@@ -322,7 +352,7 @@ export async function planSemanal(userId: string, obligacionesCliente: number, n
   // antes de los gastos de esta semana (con las mismas reglas). Sumar el gasto a
   // lo libre de hoy no sirve: si las obligaciones se comen el saldo, la meta
   // saldría igual a lo ya gastado y la semana siempre quedaría "lograda".
-  const libreAlEmpezar = disponibleParaGastar(saldo + gastadoActualEfectivo, obligaciones, ahorrado).libre
+  const libreAlEmpezar = disponibleParaGastar(saldo + gastadoActualEfectivo, obligaciones, ahorrado, metaIngresos).libre
   const calculada = redondear(libreAlEmpezar * actual.dias / Math.max(1, diasRestantes))
   const fk = fila(actual.indice)
   let meta = fk?.congelada ? Number(fk.meta) : null

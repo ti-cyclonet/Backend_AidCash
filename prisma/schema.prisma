@@ -66,6 +66,14 @@ model User {
   // cuenta). Antes se calculaba streakActual * 40 y al perder la racha el
   // árbol volvía a semilla; ahora la XP nunca baja.
   xpFromRacha           Int      @default(0) @map("xp_from_racha")
+  // Capullos de la racha: si un día no entra, un capullo del árbol se abre
+  // (sale una mariposa) y la racha sigue. PLUS trae 1 por semana y PRO 2
+  // (escudosRachaSemana en lib/planes.ts); los ganados invitando amigos se
+  // guardan y se usan después de los de la semana (lib/capullos.ts).
+  capullosGanados       Int      @default(0) @map("capullos_ganados")
+  capullosSemana        String?  @map("capullos_semana")
+  capullosUsadosSemana  Int      @default(0) @map("capullos_usados_semana")
+  capulloUltimoUso      DateTime? @map("capullo_ultimo_uso") @db.Date
   cashBalance           Decimal  @default(0) @map("cash_balance") @db.Decimal(12, 2)
   // Wallet — saldo real distribuido en 4 bolsillos
   walletAhorro          Decimal  @default(0) @map("wallet_ahorro") @db.Decimal(12, 2)
@@ -135,6 +143,7 @@ model User {
   emergencyFundHistory  EmergencyFundHistory[]
   badges                UserBadge[]
   notifications         Notification[]
+  resumenesCoach        ResumenCoach[]
   missionProgress       MissionProgress[]
   rewardClaims          RewardClaim[]
   refreshTokens         RefreshToken[]
@@ -152,6 +161,9 @@ model User {
   sentConnections       Connection[]       @relation("ConnectionRequester")
   receivedConnections   Connection[]       @relation("ConnectionAddressee")
   sharedPocketMembers   SharedPocketMember[]
+  obligacionesCompartidas SharedObligation[] @relation("SharedObligationOwner")
+  partesDeObligaciones  SharedObligationMember[]
+  pagosDeObligaciones   SharedObligationPago[]
   loansGiven            Loan[]             @relation("LoanLender")
   loansReceived         Loan[]             @relation("LoanBorrower")
   coOwnedDebts          Debt[]             @relation("DebtCoOwner")
@@ -273,6 +285,7 @@ model Debt {
   cardDebtPayments        DebtPayment[]         @relation("DebtPaymentCard")
   cardFixedExpensePayments FixedExpensePayment[] @relation("FixedExpensePaymentCard")
   cardImpulseExpenses     ImpulseExpense[]      @relation("ImpulseExpenseCard")
+  compartida              SharedObligation?
 
   @@index([userId])
   @@index([coOwnerId])
@@ -442,6 +455,7 @@ model FixedExpense {
   tarjetaVinculada Debt? @relation("TarjetaVinculada", fields: [tarjetaVinculadaId], references: [id], onDelete: SetNull)
   budgetCategory   BudgetCategory? @relation(fields: [budgetCategoryId], references: [id], onDelete: SetNull)
   payments         FixedExpensePayment[]
+  compartida       SharedObligation?
 
   @@index([userId])
   @@map("fixed_expenses")
@@ -652,6 +666,10 @@ model IncomeRecord {
   aObligaciones   Decimal  @default(0) @map("a_obligaciones") @db.Decimal(12, 2)
   aLibre          Decimal  @default(0) @map("a_libre") @db.Decimal(12, 2)
   aEndeudamiento  Decimal  @default(0) @map("a_endeudamiento") @db.Decimal(12, 2)
+  // Ahorro sugerido de ESTE ingreso (5-20 % según las obligaciones que le tocó
+  // cubrir). La meta de ahorro del periodo es la suma de estos: cada ingreso
+  // nuevo vuelve a pedir su parte aunque la meta anterior ya esté cumplida.
+  ahorroSugerido  Decimal  @default(0) @map("ahorro_sugerido") @db.Decimal(12, 2)
   createdAt DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -790,6 +808,16 @@ enum ConnectionRole {
   PARTNER
 }
 
+// Con quiénes es un ahorro, un préstamo entre varios o una obligación
+// compartida (2026-12): entre amigos entra cualquiera de tus conexiones
+// (amigos, familia y pareja); en familia, solo familia y pareja; en pareja,
+// solo tu pareja.
+enum TipoGrupo {
+  AMIGOS
+  FAMILIA
+  PAREJA
+}
+
 // Conexión / invitación entre usuarios
 model Connection {
   id          String         @id @default(uuid())
@@ -829,12 +857,15 @@ model InviteLink {
   code      String         @unique
   inviterId String         @map("inviter_id")
   role      ConnectionRole @default(FRIEND)
+  // false = solo invita a Kiri: quien se registra no queda en tu Social
+  // (igual cuenta como referido tuyo)
+  conectar  Boolean        @default(true)
   usos      Int            @default(0)
   createdAt DateTime       @default(now()) @map("created_at")
 
   inviter User @relation(fields: [inviterId], references: [id], onDelete: Cascade)
 
-  @@unique([inviterId, role])
+  @@unique([inviterId, role, conectar])
   @@map("invite_links")
 }
 
@@ -866,6 +897,7 @@ model SharedPocket {
   balance     Decimal  @default(0) @db.Decimal(12, 2)
   meta        Decimal  @default(0) @db.Decimal(12, 2)
   deadline    String?  // texto libre, ej. "Antes del 15 de diciembre" — mismo patrón que Loan.dueDate
+  tipoGrupo   TipoGrupo @default(AMIGOS) @map("tipo_grupo")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -919,6 +951,16 @@ model Loan {
   // recordatorios para los dos, ver cron/external-loans.ts). `dueDate` queda
   // solo por compatibilidad con préstamos viejos (texto libre).
   fechaCompromiso DateTime? @map("fecha_compromiso") @db.Date
+  // Pagar a cuotas (2026-12): `fechaCompromiso` es la fecha de la primera y las
+  // demás siguen cada quincena o cada mes. 1 = todo de una vez en esa fecha.
+  cuotas           Int    @default(1)
+  frecuenciaCuotas String @default("mensual") @map("frecuencia_cuotas")
+  // Lo que se repartió en cuotas (el saldo cuando se armó el plan); null = el monto
+  baseCuotas       Decimal? @map("base_cuotas") @db.Decimal(12, 2)
+  // Préstamo grupal (familia/pareja): varias personas le prestan a una; cada
+  // prestamista tiene su propio préstamo y todos comparten este id.
+  grupoId          String?  @map("grupo_id")
+  grupoTipo        TipoGrupo? @map("grupo_tipo")
   // PENDING_APPROVAL | PENDING_BORROWER_CONFIRMATION | ACTIVE | REJECTED | PAID
   status          String   @default("PENDING_APPROVAL")
   // Tasa de interés aplicada por el prestamista (0, 5, 10, etc.)
@@ -1190,7 +1232,7 @@ model UserChest {
   userId    String    @map("user_id")
   tipo      String    // comun | raro | legendario
   estado    String    @default("pendiente") // pendiente | abierto
-  origen    String    // deuda | nivel | compra | semanas | regalo
+  origen    String    // deuda | nivel | compra | semanas | regalo | suscriptor | invitado
   refId     String    @map("ref_id")         // debtId, número de nivel o id de la compra
   premio    Json?
   createdAt DateTime  @default(now()) @map("created_at")
@@ -1221,4 +1263,86 @@ model PlanEvento {
   @@index([tipo, createdAt])
   @@index([userId])
   @@map("plan_eventos")
+}
+
+// ─── Obligaciones compartidas (Social > Obligaciones, 2026-12) ─────────────────
+// Una deuda o un gasto fijo de `ownerId` (quien le paga al banco o al
+// arrendador) que se reparte entre varias personas de su familia o su pareja
+// (nunca amigos; con la pareja son solo los dos). Cada miembro, incluido el
+// dueño, tiene un porcentaje de la cuota de cada periodo. Los demás le pasan
+// su parte al dueño: SharedObligationPago, etiquetado con el periodo de la
+// obligación (mismo string que DebtPayment/FixedExpensePayment.periodo).
+model SharedObligation {
+  id             String   @id @default(uuid())
+  ownerId        String   @map("owner_id")
+  debtId         String?  @unique @map("debt_id")
+  fixedExpenseId String?  @unique @map("fixed_expense_id")
+  tipoGrupo      TipoGrupo @default(FAMILIA) @map("tipo_grupo")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  owner        User                     @relation("SharedObligationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  debt         Debt?                    @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  fixedExpense FixedExpense?            @relation(fields: [fixedExpenseId], references: [id], onDelete: Cascade)
+  members      SharedObligationMember[]
+  pagos        SharedObligationPago[]
+
+  @@index([ownerId])
+  @@map("shared_obligations")
+}
+
+model SharedObligationMember {
+  id           String   @id @default(uuid())
+  obligationId String   @map("obligation_id")
+  userId       String   @map("user_id")
+  // % de la cuota de cada periodo que le toca (todos suman 100)
+  porcentaje   Decimal  @db.Decimal(5, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  obligation SharedObligation @relation(fields: [obligationId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([obligationId, userId])
+  @@index([userId])
+  @@map("shared_obligation_members")
+}
+
+model SharedObligationPago {
+  id           String    @id @default(uuid())
+  obligationId String    @map("obligation_id")
+  userId       String    @map("user_id")
+  periodo      String
+  monto        Decimal   @db.Decimal(12, 2)
+  // PENDIENTE (espera que el dueño confirme) | CONFIRMADO | RECHAZADO
+  status       String    @default("PENDIENTE")
+  nota         String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+  confirmedAt  DateTime? @map("confirmed_at")
+
+  obligation SharedObligation @relation(fields: [obligationId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([obligationId, periodo])
+  @@index([userId])
+  @@map("shared_obligation_pagos")
+}
+
+// Kiri Coach te escribe: el resumen de la semana que reciben PLUS y PRO cada
+// lunes (cron/resumen-coach.ts). Uno por semana; el Inicio muestra el último
+// hasta que el usuario lo cierra.
+model ResumenCoach {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  semana    String
+  titulo    String
+  mensaje   String
+  consejo   String?
+  datos     Json?
+  vistoEn   DateTime? @map("visto_en")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, semana])
+  @@map("resumenes_coach")
 }

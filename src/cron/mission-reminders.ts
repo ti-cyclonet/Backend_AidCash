@@ -14,7 +14,7 @@ import cron from 'node-cron'
 import { prisma } from '../config/database.js'
 import { emitToUser, SOCKET_EVENTS } from '../lib/socket.js'
 import { pushMissionReminder, avisar } from '../lib/push.js'
-import { MISSION_CATALOG, todayPeriodo } from '../lib/missions.js'
+import { MISSION_CATALOG, JUEGO_CATALOG, DIARIAS_POR_DIA, todayPeriodo } from '../lib/missions.js'
 
 type Momento = 'manana' | 'tarde'
 const DIA = 86_400_000
@@ -23,15 +23,15 @@ interface EstadoDia { pendientes: number; porReclamar: number }
 
 async function estadoDelDia(userIds: string[], periodo: string): Promise<Map<string, EstadoDia>> {
   const filas = await prisma.missionProgress.findMany({
-    where: { userId: { in: userIds }, periodo, missionKey: { in: MISSION_CATALOG.map((m) => m.key) } },
+    where: { userId: { in: userIds }, periodo, missionKey: { in: [...MISSION_CATALOG, ...JUEGO_CATALOG].map((m) => m.key) } },
     select: { userId: true, progress: true, target: true, claimedAt: true },
   })
   const mapa = new Map<string, EstadoDia>()
-  for (const id of userIds) mapa.set(id, { pendientes: MISSION_CATALOG.length, porReclamar: 0 })
+  for (const id of userIds) mapa.set(id, { pendientes: DIARIAS_POR_DIA, porReclamar: 0 })
   for (const f of filas) {
     const e = mapa.get(f.userId)!
     if (f.progress >= f.target) {
-      e.pendientes--
+      e.pendientes = Math.max(0, e.pendientes - 1)
       if (!f.claimedAt) e.porReclamar++
     }
   }
@@ -68,7 +68,8 @@ export async function runMissionReminders(momento: Momento, now: Date = new Date
 
   const periodo = todayPeriodo(now)
   const estado = await estadoDelDia(usuarios.map((u) => u.id), periodo)
-  const hoyUTC = now.toISOString().slice(0, 10)
+  // streakUltimoCheck guarda el día LOCAL (ver recordDailyStreak)
+  const hoyLocal = todayPeriodo(now)
   let enviados = 0
 
   for (const u of usuarios) {
@@ -88,10 +89,10 @@ export async function runMissionReminders(momento: Momento, now: Date = new Date
         title: `🎁 Tienes ${e.porReclamar} cofre${e.porReclamar === 1 ? '' : 's'} sin abrir`,
         body: 'Completaste misiones hoy — entra a reclamar tu recompensa antes de medianoche.',
       }
-    } else if (e.pendientes > 0 && u.streakActual > 0 && u.streakUltimoCheck?.toISOString().slice(0, 10) !== hoyUTC) {
+    } else if (e.pendientes > 0 && u.streakActual > 0 && u.streakUltimoCheck?.toISOString().slice(0, 10) !== hoyLocal) {
       aviso = {
         title: `🔥 No pierdas tu racha de ${u.streakActual} día${u.streakActual === 1 ? '' : 's'}`,
-        body: 'Completa una misión hoy (un gasto, un pago o una categoría) y tu racha sigue viva.',
+        body: 'Entra hoy a Kiri y tu racha sigue viva.',
       }
     }
 
