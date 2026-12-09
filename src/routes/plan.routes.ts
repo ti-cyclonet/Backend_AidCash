@@ -13,6 +13,7 @@ import { avisar } from '../lib/push.js'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { registrarEvento } from '../lib/plan-eventos.js'
+import { facturasDeUsuario, factonetBase } from '../lib/facturas-kiri.js'
 
 const router = Router()
 
@@ -590,6 +591,21 @@ router.get('/factonet', authMiddleware, async (req: Request, res: Response) => {
     console.error('[Plan] Error en /factonet:', error.message)
     return res.status(500).json({ error: 'No se pudo cargar la información de FactoNet.' })
   }
+})
+
+/**
+ * GET /api/plan/facturas
+ * Las facturas del plan de Kiri (Authoriza) para verlas con el diseño de Kiri
+ * en Mi plan; el detalle completo, el contrato y el pago siguen en FactoNet.
+ * disponible=false: Authoriza no respondió (la app lo dice y no inventa nada).
+ */
+router.get('/facturas', authMiddleware, async (req: Request, res: Response) => {
+  const facturas = await facturasDeUsuario((req as any).user.userId)
+  return res.json({
+    disponible: facturas !== null,
+    facturas: facturas ?? [],
+    urlFactonet: `${factonetBase()}/login`,
+  })
 })
 
 /**
