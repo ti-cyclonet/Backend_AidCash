@@ -94,7 +94,7 @@ con sus días de pago; se cambia en Perfil).
 - Consejos contextuales con botón "Otro consejo".
 
 ## MISIONES — ruta /misiones
-- Misiones diarias (5, 10 o 20 XP), una semanal (60 XP), cofres para reclamar y racha de días.
+- Misiones diarias (5, 10 o 20 XP), una semanal (60 XP), cofres para reclamar y racha de días (cuenta con solo entrar a Kiri cada día).
 - Misiones de invitar: 1, 3, 5, 10 y 25 amigos que usan Kiri (50, 100, 200, 400 y 800 XP). Solo
   cuentan personas NUEVAS que llegan con tu enlace, verifican su correo y registran 3 movimientos en
   2 días distintos (o ya se suscribieron); quedan conectados automáticamente en Social. Alguien que

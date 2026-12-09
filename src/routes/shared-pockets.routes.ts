@@ -10,6 +10,7 @@ import { planPocketDeduction } from '../lib/wallet.js'
 import { ingresoPromedioMensual, ingresoReferenciaMensual } from '../lib/ingresos.js'
 import { avisar } from '../lib/push.js'
 import { abonarAhorro, sinFallar } from '../lib/economia.js'
+import { tipoGrupoSchema, tipoSugerido, validarGrupo } from '../lib/grupos.js'
 
 const router = Router()
 router.use(authMiddleware)
@@ -18,6 +19,8 @@ router.use(authMiddleware)
 
 const createSchema = z.object({
   partnerIds: z.array(z.string().min(1)).min(1), // Ahora soporta múltiples miembros
+  // Entre amigos (cualquiera), en familia (familia y pareja) o en pareja
+  tipoGrupo: tipoGrupoSchema.optional(),
   nombre: z.string().min(1),
   meta: z.number().min(0).optional(),
   // Ahorro que ya tenían antes de Kiri (queda como aporte de quien lo crea,
@@ -64,18 +67,35 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       orderBy: { createdAt: 'desc' },
     })
 
+    // Cuánto ha puesto cada persona (todo el historial, no solo los últimos 20
+    // movimientos): aportes menos retiros aprobados
+    const movimientos = pockets.length === 0 ? [] : await prisma.sharedDeposit.findMany({
+      where: { sharedPocketId: { in: pockets.map(p => p.id) } },
+      select: { sharedPocketId: true, userId: true, monto: true, nota: true },
+    })
+    const aportesDe = (pocketId: string, uid: string) => movimientos
+      .filter(m => m.sharedPocketId === pocketId && m.userId === uid)
+      .reduce((a, m) => {
+        const n = Number(m.monto)
+        if (n > 0) return a + n
+        if (n < 0 && (m.nota ?? '').includes('RETIRO_APROBADO')) return a + n
+        return a
+      }, 0)
+
     res.json({
       pockets: pockets.map(p => ({
         id: p.id,
         nombre: p.nombre,
         balance: Number(p.balance),
         meta: Number(p.meta),
+        tipoGrupo: p.tipoGrupo,
         createdAt: p.createdAt,
         members: p.members.map(m => ({
           id: m.user.id,
           nombre: m.user.nombre,
           correo: m.user.correo,
           role: m.role,
+          aportado: Math.round(aportesDe(p.id, m.user.id)),
         })),
         deposits: p.deposits.map(d => ({
           ...d,
@@ -94,7 +114,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 router.post('/', validate(createSchema), requireFeature('sharedPockets'), checkLimit('nBolsillosCompartidos'), async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
-    const { partnerIds, nombre, meta = 0, montoInicial = 0 } = req.body as { partnerIds: string[]; nombre: string; meta?: number; montoInicial?: number }
+    const { partnerIds, nombre, meta = 0, montoInicial = 0, tipoGrupo: tipoPedido } = req.body as z.infer<typeof createSchema>
 
     // Verificar que no se incluya a sí mismo
     const uniquePartners = partnerIds.filter(id => id !== userId)
@@ -111,12 +131,18 @@ router.post('/', validate(createSchema), requireFeature('sharedPockets'), checkL
         return
       }
     }
+    // Quiénes pueden entrar depende del tipo: entre amigos cualquiera, en
+    // familia solo familia y pareja, en pareja solo la pareja.
+    const tipoGrupo = tipoPedido ?? await tipoSugerido(userId, uniquePartners)
+    const errorGrupo = await validarGrupo(userId, tipoGrupo, uniquePartners)
+    if (errorGrupo) { res.status(400).json({ error: errorGrupo }); return }
 
     // Crear bolsillo + miembros en una transacción
     const pocket = await prisma.sharedPocket.create({
       data: {
         nombre,
         meta,
+        tipoGrupo,
         balance: montoInicial,
         ...(montoInicial > 0 ? { deposits: { create: [{ userId, monto: montoInicial, nota: `${TAG_PREVIO} Lo que ya tenían ahorrado` }] } } : {}),
         members: {

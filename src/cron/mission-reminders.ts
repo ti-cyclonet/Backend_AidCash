@@ -68,7 +68,8 @@ export async function runMissionReminders(momento: Momento, now: Date = new Date
 
   const periodo = todayPeriodo(now)
   const estado = await estadoDelDia(usuarios.map((u) => u.id), periodo)
-  const hoyUTC = now.toISOString().slice(0, 10)
+  // streakUltimoCheck guarda el día LOCAL (ver recordDailyStreak)
+  const hoyLocal = todayPeriodo(now)
   let enviados = 0
 
   for (const u of usuarios) {
@@ -88,10 +89,10 @@ export async function runMissionReminders(momento: Momento, now: Date = new Date
         title: `🎁 Tienes ${e.porReclamar} cofre${e.porReclamar === 1 ? '' : 's'} sin abrir`,
         body: 'Completaste misiones hoy — entra a reclamar tu recompensa antes de medianoche.',
       }
-    } else if (e.pendientes > 0 && u.streakActual > 0 && u.streakUltimoCheck?.toISOString().slice(0, 10) !== hoyUTC) {
+    } else if (e.pendientes > 0 && u.streakActual > 0 && u.streakUltimoCheck?.toISOString().slice(0, 10) !== hoyLocal) {
       aviso = {
         title: `🔥 No pierdas tu racha de ${u.streakActual} día${u.streakActual === 1 ? '' : 's'}`,
-        body: 'Completa una misión hoy (un gasto, un pago o una categoría) y tu racha sigue viva.',
+        body: 'Entra hoy a Kiri y tu racha sigue viva.',
       }
     }
 

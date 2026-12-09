@@ -158,14 +158,18 @@ export async function recordDailyStreak(userId: string): Promise<void> {
     })
     if (!user) return
 
-    const today = new Date()
-    const todayKey = dateKey(today)
+    // Día de calendario LOCAL (TZ=America/Bogota), guardado como fecha pura:
+    // con la hora UTC el día "cambiaba" a las 7 PM y entrar de noche contaba
+    // como el día siguiente.
+    const ahora = new Date()
+    const todayKey = todayPeriodo(ahora)
     const lastCheckKey = user.streakUltimoCheck ? dateKey(user.streakUltimoCheck) : null
     if (lastCheckKey === todayKey) return // ya se contó hoy
 
-    const yesterday = new Date(today)
-    yesterday.setUTCDate(yesterday.getUTCDate() - 1)
-    const continuing = lastCheckKey === dateKey(yesterday)
+    const ayer = new Date(ahora)
+    ayer.setDate(ayer.getDate() - 1)
+    const continuing = lastCheckKey === todayPeriodo(ayer)
+    const today = new Date(`${todayKey}T00:00:00.000Z`)
 
     const newStreak = continuing ? user.streakActual + 1 : 1
     const newBest = Math.max(newStreak, user.streakMejor)

@@ -13,7 +13,7 @@ import { olvidarIdioma } from '../lib/i18n.js'
 import { randomUUID } from 'crypto'
 import { buildInstallmentRevertOps } from '../lib/installments.js'
 import { serializarUnaDeuda, avisoDeCupo } from '../lib/debt-view.js'
-import { ahorradoDelPeriodo } from '../lib/plan-semanal.js'
+import { ahorradoDelPeriodo, ahorroDeUnIngreso, metaAhorroIngresosDelPeriodo } from '../lib/plan-semanal.js'
 
 const router = Router()
 router.use(authMiddleware)
@@ -76,6 +76,9 @@ const walletIncomeSchema = z.object({
   monto: z.number().min(0.01),
   tipo: z.enum(['salario', 'extra']),
   descripcion: z.string().trim().max(120).optional(),
+  // Obligaciones pendientes que ve el usuario (las calcula el cliente, igual
+  // que en el plan semanal): definen cuánto de este ingreso se sugiere ahorrar
+  obligacionesPendientes: z.number().min(0).max(1e12).optional(),
 }).strict()
 
 const walletAvanceSchema = z.object({
@@ -426,7 +429,10 @@ async function repartirEnBilletera(userId: string, monto: number) {
 router.post('/wallet/income', walletLimiter, validate(walletIncomeSchema), async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
-    const { monto, tipo, descripcion } = req.body as { monto: number; tipo: 'salario' | 'extra'; descripcion?: string }
+    const { monto, tipo, descripcion, obligacionesPendientes } = req.body as { monto: number; tipo: 'salario' | 'extra'; descripcion?: string; obligacionesPendientes?: number }
+
+    const antes = await prisma.user.findUnique({ where: { id: userId }, select: { cashBalance: true, frecuenciaIngreso: true, diasPago: true } })
+    const ahorroSugerido = antes ? ahorroDeUnIngreso(monto, Number(antes.cashBalance), obligacionesPendientes ?? 0) : 0
 
     const reparto = await repartirEnBilletera(userId, monto)
     if (!reparto) { res.status(404).json({ error: 'Usuario no encontrado' }); return }
@@ -435,7 +441,7 @@ router.post('/wallet/income', walletLimiter, validate(walletIncomeSchema), async
     // Transacción: crear registro + actualizar wallet + cashBalance
     const [record, updated] = await prisma.$transaction([
       prisma.incomeRecord.create({
-        data: { userId, monto, tipo, descripcion: descripcion || null, aAhorro, aObligaciones, aLibre, aEndeudamiento },
+        data: { userId, monto, tipo, descripcion: descripcion || null, aAhorro, aObligaciones, aLibre, aEndeudamiento, ahorroSugerido },
       }),
       prisma.user.update({
         where: { id: userId },
@@ -462,14 +468,21 @@ router.post('/wallet/income', walletLimiter, validate(walletIncomeSchema), async
     // aviso de saldo insuficiente nunca la veía completarse.
     await recordOnboardingAction(userId, 'registrar_ingreso_real')
 
+    const [ahorradoPeriodo, metaAhorroIngresos] = await Promise.all([
+      ahorradoDelPeriodo(userId, antes?.frecuenciaIngreso ?? null, antes?.diasPago ?? null).catch(() => 0),
+      metaAhorroIngresosDelPeriodo(userId, antes?.frecuenciaIngreso ?? null, antes?.diasPago ?? null).catch(() => 0),
+    ])
+
     res.status(201).json({
-      record: { ...record, monto: Number(record.monto) },
+      record: { ...record, monto: Number(record.monto), ahorroSugerido: Number(record.ahorroSugerido) },
       wallet: {
         cashBalance: Number(updated.cashBalance),
         ahorro: Number(updated.walletAhorro),
         obligaciones: Number(updated.walletObligaciones),
         libre: Number(updated.walletLibre),
         endeudamiento: Number(updated.walletEndeudamiento),
+        ahorradoPeriodo: Math.round(ahorradoPeriodo),
+        metaAhorroIngresos: Math.round(metaAhorroIngresos),
       },
     })
 
@@ -787,7 +800,11 @@ router.get('/wallet', async (req: Request, res: Response): Promise<void> => {
     })
     if (!user) { res.status(404).json({ error: 'Usuario no encontrado' }); return }
     // Lo ya ahorrado en el periodo de cobro: la distribución no vuelve a pedir ese ahorro
-    const ahorradoPeriodo = await ahorradoDelPeriodo(userId, user.frecuenciaIngreso, user.diasPago).catch(() => 0)
+    const [ahorradoPeriodo, metaAhorroIngresos] = await Promise.all([
+      ahorradoDelPeriodo(userId, user.frecuenciaIngreso, user.diasPago).catch(() => 0),
+      // Cada ingreso del periodo pide su parte de ahorro (ver ahorroDeUnIngreso)
+      metaAhorroIngresosDelPeriodo(userId, user.frecuenciaIngreso, user.diasPago).catch(() => 0),
+    ])
 
     res.json({
       wallet: {
@@ -797,6 +814,7 @@ router.get('/wallet', async (req: Request, res: Response): Promise<void> => {
         libre: Number(user.walletLibre),
         endeudamiento: Number(user.walletEndeudamiento),
         ahorradoPeriodo: Math.round(ahorradoPeriodo),
+        metaAhorroIngresos: Math.round(metaAhorroIngresos),
       },
     })
   } catch (error) {

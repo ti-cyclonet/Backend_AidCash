@@ -33,6 +33,7 @@ import missionsRoutes from './routes/missions.routes.js'
 import reportsRoutes from './routes/reports.routes.js'
 import connectionsRoutes from './routes/connections.routes.js'
 import sharedPocketsRoutes from './routes/shared-pockets.routes.js'
+import sharedObligationsRoutes from './routes/shared-obligations.routes.js'
 import loansRoutes from './routes/loans.routes.js'
 import externalLoansRoutes from './routes/external-loans.routes.js'
 import inviteLinksRoutes from './routes/invite-links.routes.js'
@@ -144,6 +145,7 @@ app.use('/api/missions', missionsRoutes)
 app.use('/api/reports', reportsRoutes)
 app.use('/api/connections', connectionsRoutes)
 app.use('/api/shared-pockets', sharedPocketsRoutes)
+app.use('/api/shared-obligations', sharedObligationsRoutes)
 app.use('/api/loans', loansRoutes)
 app.use('/api/external-loans', externalLoansRoutes)
 app.use('/api/invite-links', inviteLinksRoutes)

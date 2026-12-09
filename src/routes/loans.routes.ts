@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
+import { validarGrupo } from '../lib/grupos.js'
 import { prisma } from '../config/database.js'
 // Mover plata entre usuarios toca cashBalance Y el bolsillo libre por el mismo
 // monto — antes solo cashBalance, y la suma de bolsillos dejaba de cuadrar.
@@ -10,9 +11,11 @@ import { emitToUser, SOCKET_EVENTS } from '../lib/socket.js'
 import { pushLoanPayment, pushLoanRequested, pushLoanApproved, pushLoanRejected, pushLoanCancelled, pushLoanPaymentStatus, avisar } from '../lib/push.js'
 import { checkLimit, requireFeature } from '../middleware/limit-enforcement.js'
 import { requireConnection } from '../lib/connections.js'
+import { planDeCuotas } from '../lib/loan-cuotas.js'
 
 const router = Router()
 router.use(authMiddleware)
+
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -25,9 +28,20 @@ const requestLoanSchema = z.object({
   dueDate:     z.string().optional(),
   // Cuándo se compromete a pagar (YYYY-MM-DD) — dispara recordatorios
   fechaCompromiso: fechaISO.nullable().optional(),
+  // A cuotas: fechaCompromiso es la primera; las demás cada quincena o mes
+  cuotas: z.number().int().min(1).max(48).optional(),
+  frecuenciaCuotas: z.enum(['quincenal', 'mensual']).optional(),
+  // Préstamo grupal: el mismo id en la solicitud a cada prestamista (solo familia/pareja)
+  grupoId: z.string().uuid().optional(),
+  // Préstamo entre varios: entre amigos (cualquiera) o en familia
+  grupoTipo: z.enum(['AMIGOS', 'FAMILIA']).optional(),
 })
 
-const fechaSchema = z.object({ fechaCompromiso: fechaISO.nullable() })
+const fechaSchema = z.object({
+  fechaCompromiso: fechaISO.nullable(),
+  cuotas: z.number().int().min(1).max(48).optional(),
+  frecuenciaCuotas: z.enum(['quincenal', 'mensual']).optional(),
+})
 
 /** "2026-10-15" → Date a medianoche UTC (columna DATE). */
 const aFecha = (f: string | null | undefined) => (f ? new Date(`${f}T00:00:00.000Z`) : null)
@@ -99,8 +113,22 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         montoOriginal:   l.montoOriginal != null ? Number(l.montoOriginal) : null,
         payments: l.payments.map(p => ({ ...p, monto: Number(p.monto) })),
         fechaCompromiso: l.fechaCompromiso ? l.fechaCompromiso.toISOString().slice(0, 10) : null,
-        diasParaCompromiso: diasHasta(l.fechaCompromiso),
+        ...(() => {
+          // A cuotas: los días y el aviso van por la PRÓXIMA cuota, no por la primera
+          const plan = planDeCuotas(l)
+          const fecha = plan.proxima?.fecha ?? l.fechaCompromiso
+          return {
+            cuotas: plan.cuotas,
+            frecuenciaCuotas: plan.frecuencia,
+            baseCuotas: l.baseCuotas != null ? Number(l.baseCuotas) : null,
+            cuotasPagadas: plan.pagadas,
+            proximaCuota: plan.proxima ? { numero: plan.proxima.numero, fecha: plan.proxima.fecha ? plan.proxima.fecha.toISOString().slice(0, 10) : null, monto: Math.round(plan.proxima.monto) } : null,
+            diasParaCompromiso: diasHasta(fecha),
+          }
+        })(),
         sinDesembolso: l.sinDesembolso,
+        grupoId: l.grupoId,
+        grupoTipo: l.grupoTipo,
         creadoPorId: l.creadoPorId,
       })),
     })
@@ -117,7 +145,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 router.patch('/:id/fecha', validate(fechaSchema), async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
-    const { fechaCompromiso } = req.body as { fechaCompromiso: string | null }
+    const { fechaCompromiso, cuotas, frecuenciaCuotas } = req.body as z.infer<typeof fechaSchema>
     const loan = await prisma.loan.findFirst({
       where: { id: String(req.params.id), OR: [{ lenderId: userId }, { borrowerId: userId }], status: { in: ['PENDING_APPROVAL', 'PENDING_BORROWER_CONFIRMATION', 'ACTIVE'] } },
       include: { lender: { select: { nombre: true } }, borrower: { select: { nombre: true } } },
@@ -125,7 +153,19 @@ router.patch('/:id/fecha', validate(fechaSchema), async (req: Request, res: Resp
     if (!loan) { res.status(404).json({ error: 'Préstamo no encontrado' }); return }
 
     const nueva = aFecha(fechaCompromiso)
-    await prisma.loan.update({ where: { id: loan.id }, data: { fechaCompromiso: nueva, dueDate: fechaCompromiso } })
+    // Cambiar el plan de cuotas reparte lo que falta HOY entre las cuotas nuevas
+    const cambiaPlan = cuotas !== undefined || frecuenciaCuotas !== undefined || !nueva
+    const nCuotas = nueva ? (cuotas ?? loan.cuotas) : 1
+    const freq = frecuenciaCuotas ?? (loan.frecuenciaCuotas === 'quincenal' ? 'quincenal' : 'mensual')
+    const base = cambiaPlan ? loan.remainingAmount : loan.baseCuotas
+    await prisma.loan.update({
+      where: { id: loan.id },
+      data: {
+        fechaCompromiso: nueva, dueDate: fechaCompromiso,
+        ...(cambiaPlan ? { cuotas: nCuotas, frecuenciaCuotas: freq, baseCuotas: loan.remainingAmount } : {}),
+      },
+    })
+    const plan = planDeCuotas({ ...loan, fechaCompromiso: nueva, cuotas: nCuotas, frecuenciaCuotas: freq, baseCuotas: base })
 
     const soyLender = loan.lenderId === userId
     const otroId = soyLender ? loan.borrowerId : loan.lenderId
@@ -133,15 +173,17 @@ router.patch('/:id/fecha', validate(fechaSchema), async (req: Request, res: Resp
     const monto = `$${Math.round(Number(loan.remainingAmount)).toLocaleString('es-CO')}`
     await avisar(otroId, {
       title: '📅 Cambió la fecha de un préstamo',
-      body: nueva
-        ? `${yo} movió la fecha del préstamo de ${monto} para el ${fmtFecha(nueva)}.`
-        : `${yo} quitó la fecha del préstamo de ${monto}.`,
+      body: !nueva
+        ? `${yo} quitó la fecha del préstamo de ${monto}.`
+        : plan.cuotas > 1
+          ? `${yo} lo dejó en ${plan.cuotas} cuotas ${plan.frecuencia === 'quincenal' ? 'quincenales' : 'mensuales'} de $${plan.montoCuota.toLocaleString('es-CO')}, desde el ${fmtFecha(nueva)}.`
+          : `${yo} movió la fecha del préstamo de ${monto} para el ${fmtFecha(nueva)}.`,
       tag: `loan-fecha-${loan.id}`,
       tipo: 'prestamo-fecha',
       url: '/social',
     }).catch(() => {})
 
-    res.json({ fechaCompromiso, diasParaCompromiso: diasHasta(nueva) })
+    res.json({ fechaCompromiso, diasParaCompromiso: diasHasta(plan.proxima?.fecha ?? nueva), cuotas: plan.cuotas, frecuenciaCuotas: plan.frecuencia })
   } catch (error) {
     console.error('[LoanFecha]', error)
     res.status(500).json({ error: 'Error al cambiar la fecha' })
@@ -202,6 +244,8 @@ router.post('/:id/ajustar', validate(ajustarSchema), async (req: Request, res: R
         data: {
           amount: nuevoTotal,
           remainingAmount: nuevoPendiente,
+          // Si tenía plan de cuotas, lo nuevo (o lo perdonado) entra en el mismo plan
+          ...(loan.baseCuotas != null ? { baseCuotas: Math.max(0, Number(loan.baseCuotas) + signo * monto) } : {}),
           ...(nuevoOriginal != null ? { montoOriginal: nuevoOriginal } : {}),
           status: nuevoPendiente <= 0 ? 'PAID' : 'ACTIVE',
         },
@@ -236,8 +280,13 @@ router.post('/:id/ajustar', validate(ajustarSchema), async (req: Request, res: R
 router.post('/request', validate(requestLoanSchema), requireFeature('p2pLoans'), checkLimit('nPrestamos'), async (req: Request, res: Response): Promise<void> => {
   try {
     const borrowerId = req.user!.userId
-    const { lenderId, amount, descripcion, fechaCompromiso } = req.body as {
-      lenderId: string; amount: number; descripcion?: string; dueDate?: string; fechaCompromiso?: string | null
+    const { lenderId, amount, descripcion, fechaCompromiso, cuotas, frecuenciaCuotas, grupoId } = req.body as z.infer<typeof requestLoanSchema>
+    // Pedirle a varias personas a la vez: entre amigos entra cualquiera de
+    // tus conexiones; en familia, solo familia y pareja.
+    const grupoTipo = grupoId ? (req.body as z.infer<typeof requestLoanSchema>).grupoTipo ?? 'FAMILIA' : null
+    if (grupoTipo) {
+      const errorGrupo = await validarGrupo(borrowerId, grupoTipo, [lenderId])
+      if (errorGrupo) { res.status(400).json({ error: errorGrupo }); return }
     }
     const dueDate = fechaCompromiso ?? (req.body as { dueDate?: string }).dueDate
 
@@ -266,6 +315,10 @@ router.post('/request', validate(requestLoanSchema), requireFeature('p2pLoans'),
         descripcion,
         dueDate,
         fechaCompromiso: aFecha(fechaCompromiso ?? (dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : null)),
+        cuotas: cuotas ?? 1,
+        frecuenciaCuotas: frecuenciaCuotas ?? 'mensual',
+        grupoId: grupoId ?? null,
+        grupoTipo,
         status: 'PENDING_APPROVAL',
       },
     })
@@ -303,12 +356,14 @@ const existenteSchema = z.object({
   pendiente: z.number().min(1),
   descripcion: z.string().max(200).optional(),
   fechaCompromiso: fechaISO.nullable().optional(),
+  cuotas: z.number().int().min(1).max(48).optional(),
+  frecuenciaCuotas: z.enum(['quincenal', 'mensual']).optional(),
 }).strict()
 
 router.post('/existente', validate(existenteSchema), requireFeature('p2pLoans'), checkLimit('nPrestamos'), async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
-    const { otroId, rol, monto, pendiente, descripcion, fechaCompromiso } = req.body as z.infer<typeof existenteSchema>
+    const { otroId, rol, monto, pendiente, descripcion, fechaCompromiso, cuotas, frecuenciaCuotas } = req.body as z.infer<typeof existenteSchema>
 
     if (otroId === userId) { res.status(400).json({ error: 'No puedes registrar un préstamo contigo mismo' }); return }
     if (pendiente > monto) { res.status(400).json({ error: 'Lo que falta por pagar no puede ser mayor que lo que se prestó' }); return }
@@ -328,6 +383,10 @@ router.post('/existente', validate(existenteSchema), requireFeature('p2pLoans'),
         tasaInteres: 0,
         descripcion: descripcion?.trim() || null,
         fechaCompromiso: aFecha(fechaCompromiso),
+        // Las cuotas reparten lo que falta (no lo que ya se abonó antes de Kiri)
+        cuotas: cuotas ?? 1,
+        frecuenciaCuotas: frecuenciaCuotas ?? 'mensual',
+        baseCuotas: pendiente,
         status: yoPreste ? 'PENDING_BORROWER_CONFIRMATION' : 'PENDING_APPROVAL',
         sinDesembolso: true,
         creadoPorId: userId,

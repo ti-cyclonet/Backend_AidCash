@@ -194,10 +194,10 @@ export function pushSplitRequested(userId: string, fromName: string, monto: numb
   })
 }
 
-export function pushReferralJoined(userId: string, nombre: string, rolLabel: string) {
+export function pushReferralJoined(userId: string, nombre: string, rolLabel: string | null) {
   return sendPushToUser(userId, {
     title: `🎉 ${nombre} se unió a Kiri`,
-    body: `Entró con tu enlace y ya está en tus conexiones como ${rolLabel}. Cuando registre sus primeros movimientos, los dos ganan más mensajes con Kiri Coach.`,
+    body: `Entró con tu enlace${rolLabel ? ` y ya está en tus conexiones como ${rolLabel}` : ''}. Cuando registre sus primeros movimientos, los dos ganan más mensajes con Kiri Coach.`,
     tag: 'referral-joined',
     url: '/mi-plan#invita',
   })
