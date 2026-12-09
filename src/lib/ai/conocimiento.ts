@@ -89,7 +89,8 @@ con sus días de pago; se cambia en Perfil).
   abren tocándolos; el premio lo sortea el servidor. Ningún cofre se vende por dinero real.
 - Día y noche: la isla sigue la hora del celular (amanecer, atardecer dorado y noche con luna y estrellas).
 - Botones: "Regar" (a la izquierda, mantener presionado) riega el árbol; "Invitar" (a la derecha)
-  abre el enlace de invitación (Amigo, Familia o Pareja) con Copiar, Compartir y Enviar por WhatsApp.
+  abre el enlace de invitación (Amigo, Familia, Pareja o "Solo a Kiri", que invita sin agregarlo a
+  Social) con Copiar, Compartir y Enviar por WhatsApp.
 - Tarjeta "Invita y gana": cuántos amigos usan Kiri y cuánto falta para el siguiente premio.
 - Consejos contextuales con botón "Otro consejo".
 
@@ -97,12 +98,13 @@ con sus días de pago; se cambia en Perfil).
 - Misiones diarias (5, 10 o 20 XP), una semanal (60 XP), cofres para reclamar y racha de días (cuenta con solo entrar a Kiri cada día).
 - Misiones de invitar: 1, 3, 5, 10 y 25 amigos que usan Kiri (50, 100, 200, 400 y 800 XP). Solo
   cuentan personas NUEVAS que llegan con tu enlace, verifican su correo y registran 3 movimientos en
-  2 días distintos (o ya se suscribieron); quedan conectados automáticamente en Social. Alguien que
+  2 días distintos (o ya se suscribieron); quedan conectados automáticamente en Social, salvo si
+  se invitó con "Solo a Kiri" (igual cuenta como invitado). Alguien que
   ya tenía cuenta y abre el enlace queda conectado, pero no cuenta.
 - Recordatorios de misiones pendientes a las 10:30 y 18:30, y a las 20:00 "¿Registraste tus gastos
   de hoy?".
 
-## GESTIÓN — ruta /gestion (pestañas Billetera y Presupuesto)
+## GESTIÓN — ruta /gestion (pestañas Billetera, Gastos y Presupuesto)
 ### Billetera
 - "Sueldo base" = lo que planeas recibir por periodo (quincena o mes). "Sueldo real / Disponible"
   = la plata que de verdad tienes; baja al pagar obligaciones o registrar gastos y sube al
@@ -126,6 +128,16 @@ con sus días de pago; se cambia en Perfil).
 - Pagos automáticos ⚡: las obligaciones marcadas con pago automático se pagan solas al registrar
   el sueldo.
 - Ingresos extra: pueden ser de una vez, por unos meses (definido) o indefinidos.
+### Gastos (/gestion?tab=gastos)
+- Portada: el hormiguero en plastilina con el total de gastos hormiga del periodo y la proyección
+  al año. Al registrar un gasto hormiga salen hormigas cargando cada gasto hormiga del periodo con
+  su nombre y monto (1 gasto = 1 hormiga, 2 gastos = 2…); sin registrar, solo salen hormigas
+  vacías de paseo. Botón "Ver en tu árbol" lleva al jardín.
+- Registrar gasto (antes estaba en Obligaciones): nombre, monto, categoría de presupuesto, si es
+  hormiga, y si tienes pareja, "Del hogar"; también con tarjeta de crédito. Atajos: Dictar, Recibo
+  y los gastos que más registras.
+- "¿En qué se te va la plata?" (solo hormiga o todos), simulador de recorte de gastos hormiga con
+  la meta de ahorro, lista para marcar/desmarcar hormiga o eliminar, y el Simulador de Escenarios.
 ### Presupuesto
 - Categorías de gasto (ej. Comida, Transporte, Salidas) con un límite. Al crearla o editarla se
   elige "¿Cómo manejas este límite?": Mensual (el monto es para todo el mes de pago; NO se divide
@@ -133,8 +145,11 @@ con sus días de pago; se cambia en Perfil).
   se reinicia en cada una). Se pueden vincular gastos fijos a una categoría.
 - Cada gasto registrado puede ir a una categoría; Kiri sugiere la categoría según tu historial y
   palabras clave. Avisa al llegar al 80% y al pasar el 100% del límite.
-- Tocar una categoría abre su detalle (lo gastado, movimientos); el lápiz la edita y el botón
-  "Gasto" registra un gasto directo en ella.
+- "Distribución actual": una rueda donde cada categoría sale del centro como un rayo (más largo =
+  más gastado de su límite). Tocar el centro o una categoría la abre en grande; se desliza a los
+  lados (o con las flechas y los puntos) para pasar de categoría, y debajo queda su detalle (lo
+  gastado, disponible, consejo, desglose); el lápiz la edita y el botón "Gasto" registra un gasto
+  directo en ella. El botón de lista muestra todas las categorías.
 - Gastos hormiga: gastos pequeños y cotidianos que sumados se comen el disponible. Kiri marca
   hormiga un gasto de hasta $50.000 o si su nombre es de consumo típico (café, tinto, domicilio,
   Rappi, Uber, InDriver, taxi, bus, snacks, gaseosa, cerveza, cine, propina, recarga…). El
@@ -191,15 +206,13 @@ con sus días de pago; se cambia en Perfil).
   (el interés se calcula igual y la cuota de la tarjeta sube desde el PRÓXIMO periodo, como en el
   extracto del banco; baja sola cuando termina). Comprar con la tarjeta no cambia la cuota del mes en
   curso: si ya la pagaste, sigue "Pagada".
-- Registrar gasto (botón en Obligaciones): nombre, monto, categoría de presupuesto, si es hormiga,
-  y si tienes pareja, "Del hogar" para sumarlo al presupuesto compartido. También puede pagarse
-  con tarjeta de crédito.
+- Registrar gasto ya NO está en Obligaciones: está en Gestión > Gastos (y en el botón +).
 - "Me deben": plata que prestaste a personas que no usan Kiri. Sale de tu disponible; registras
   sus abonos (vuelven a tu billetera), fecha de pago prometida con recordatorios y botón para
   recordarle por WhatsApp. Se puede ampliar, perdonar o reabrir.
 - Estrategias de deuda: Bola de Nieve (primero la más pequeña) y Avalancha (primero la de tasa
   más alta).
-- Simulador de Escenarios (tarjeta morada en Obligaciones): "¿qué pasa si me compro X a
+- Simulador de Escenarios (tarjeta morada en Gestión > Gastos): "¿qué pasa si me compro X a
   cuotas?". Con tu capacidad de endeudamiento del periodo da 3 planes (Conservadora 25%, Moderada
   50%, Total 100%) con cuota y plazo, y el impacto en tu ahorro, gasto libre y fecha libre de
   deudas. "Aceptar escenario" lo crea como deuda.
@@ -229,9 +242,13 @@ con sus días de pago; se cambia en Perfil).
 - Fondo de emergencia: meta mínima 3 meses de obligaciones, ideal 6.
 - Los bolsillos compartidos de Social también aparecen aquí.
 
-## SOCIAL — ruta /social (pestañas Conexiones, Ahorros, Préstamos, Deudas)
+## SOCIAL — ruta /social (pestañas Conexiones, Ahorros, Préstamos, Obligaciones)
 - Conexiones: buscar por usuario o correo, o enviar el enlace de invitación; rol Amigo, Familia o
-  Pareja (cambiar el rol lo debe aprobar el otro). Pueden regarse el jardín y hay ranking.
+  Pareja (cambiar el rol lo debe aprobar el otro), o "Solo a Kiri" (la invitación llega pero la
+  persona no queda en tu Social). Pueden regarse el jardín y hay ranking.
+- Tipo de grupo: al crear un ahorro, un préstamo a varias personas o una obligación compartida se
+  elige "Entre amigos" (admite amigos, familia y pareja), "Familiar" (solo familia y pareja) o "En
+  pareja" (solo la pareja). Préstamos a varias personas: solo entre amigos o familiar.
 - Presupuesto del hogar (solo con Pareja): categorías compartidas (Comida, Mercado, Salidas,
   Viajes, Renta, Servicios…) con un tope MENSUAL o QUINCENAL (1–15 y 16–fin de mes) que cualquiera
   de los dos cambia; al cambiar se pueden convertir los topes (mitad / doble). Cada gasto sale de
@@ -251,9 +268,12 @@ con sus días de pago; se cambia en Perfil).
   plata de ninguna billetera; la otra persona lo confirma ("Sí, es correcto" / "No es así") y desde
   ahí llevan juntos los abonos (esos sí mueven plata). Quien lo registró lo puede retirar mientras
   no esté confirmado. Aparece con la etiqueta "Previo".
-- Deudas compartidas (pareja/familia): informativas, con la parte de cada uno, cuota, día de pago y
-  % pagado. Si es una deuda que ya venían pagando, se marca y se escribe cuánto falta hoy (y si ya
-  pagaron la cuota de este mes), así los dos ven el avance real.
+- Obligaciones compartidas: una deuda o gasto fijo (arriendo, servicios…) repartido por % entre
+  varias personas. El dueño le sigue pagando al banco o al arrendador; los demás le pasan su parte
+  cada periodo ("Ya le pasé mi parte") y él confirma que le llegó ("Confirmar" / "No me llegó").
+  Se puede cambiar el reparto, salirse o dejar de compartir.
+- Préstamos a varias personas a la vez y préstamos en cuotas (número de cuotas y fecha de la
+  primera).
 - La tarjeta de perfil de cada conexión (al tocar a la persona) muestra rol, ahorros y préstamos
   entre ustedes; la de la pareja va en rosa.
 
