@@ -97,8 +97,8 @@ async function main() {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-internal-key': CLAVE },
     body: JSON.stringify({ email: u.correo, evento: 'pagada', factura: { codigo, valor: 7450 } }),
   }).then(r => r.json() as Promise<Record<string, any>>)
-  const dias = async (id: string, campo: 'pruebaPlusHasta' | 'pruebaProHasta' = 'pruebaPlusHasta') => {
-    const x = await prisma.user.findUnique({ where: { id }, select: { pruebaPlusHasta: true, pruebaProHasta: true } })
+  const dias = async (id: string, campo: 'pruebaPlusHasta' | 'pruebaProHasta' | 'pruebaBasicoHasta' = 'pruebaBasicoHasta') => {
+    const x = await prisma.user.findUnique({ where: { id }, select: { pruebaPlusHasta: true, pruebaProHasta: true, pruebaBasicoHasta: true } })
     const f = x?.[campo]
     return f ? (f.getTime() - Date.now()) / 86_400_000 : 0
   }
@@ -123,8 +123,9 @@ async function main() {
     const Beto = await crear('Beto', { invitedById: Ana.id, isActive: true })
     await acreditarReferido(Beto.id)
     const dB = await dias(Beto.id)
-    check('Beto llega con el enlace de Ana → 30 días de KIRI PLUS', dB > 29.9 && dB <= 30.01, dB.toFixed(2))
-    check('Ana todavía no gana nada (Beto aún no usa Kiri)', (await dias(Ana.id)) === 0 && Object.keys(await bonos(Ana.id)).length === 0)
+    check('Beto llega con el enlace de Ana → su prueba de 30 días de KIRI BÁSICO (no PLUS)', dB > 29.9 && dB <= 30.01 && (await dias(Beto.id, 'pruebaPlusHasta')) === 0, dB.toFixed(2))
+    check('…y el árbol Cerezo de regalo', !!(await prisma.userCosmetic.findFirst({ where: { userId: Beto.id, tipo: 'especie', clave: 'cerezo' } })))
+    check('Ana todavía no gana nada (Beto aún no usa Kiri)', Object.keys(await bonos(Ana.id)).length === 0 && !(await prisma.user.findUnique({ where: { id: Ana.id } }))?.monedas)
 
     // ── Momento 2: Beto empieza a usar Kiri ──
     await gasto(Beto.id); await gasto(Beto.id)
@@ -147,13 +148,13 @@ async function main() {
 
     if (periodoBono() === periodoIA()) {
       const usoA = await call(Ana, 'GET', '/ai/uso')
-      check('Kiri Coach de Ana (FREE): 5 del plan + 40 extra = 45 este mes', usoA.coach?.limite === 45 && usoA.coach?.extra === 40, usoA.coach)
+      check('Kiri Coach de Ana (Básico): 30 del plan + 40 extra = 70 este mes', usoA.coach?.limite === 70 && usoA.coach?.extra === 40, usoA.coach)
       await prisma.aiUso.create({ data: { userId: Ana.id, periodo: periodoIA(), tipo: 'coach', cantidad: 12 } })
       const usoA2 = await call(Ana, 'GET', '/ai/uso')
-      check('Con 12 mensajes usados (más que los 5 del plan) le quedan 33', usoA2.coach?.restantes === 33, usoA2.coach)
+      check('Con 12 mensajes usados le quedan 58', usoA2.coach?.restantes === 58, usoA2.coach)
       const usage = await call(Ana, 'GET', '/usage-status')
       const ia = usage.variables?.find((v: any) => v.variableName === 'iaMensajesMes')
-      check('Tu uso este mes: 12 de 45 mensajes (5 del plan + 40 extra)', ia?.currentCount === 12 && ia?.maxValue === 45 && ia?.extra === 40, ia)
+      check('Tu uso este mes: 12 de 70 mensajes (30 del plan + 40 extra)', ia?.currentCount === 12 && ia?.maxValue === 70 && ia?.extra === 40, ia)
     } else {
       console.log('SKIP  (fin de mes: el bono quedó para el mes siguiente)')
     }
@@ -161,12 +162,14 @@ async function main() {
     const misionAna = async (key: string) => (await prisma.missionProgress.findUnique({ where: { userId_missionKey_periodo: { userId: Ana.id, missionKey: key, periodo: 'referidos' } } }))?.progress ?? 0
     check('La misión "Tu primer amigo usa Kiri" de Ana se completa', (await misionAna('referido_1')) === 1)
 
-    // ── Niveles: 3 amigos → 1 mes de su plan (Ana está en FREE → 30 días de PLUS) ──
+    // ── Niveles: 3 amigos → 1 mes de su plan (Ana no paga → 30 días de KIRI BÁSICO) ──
+    invalidarPlan(Ana.id); await resolverPlan(Ana.id)
+    const dA0 = await dias(Ana.id)
     await amigoActivo('Caro', Ana.id)
-    check('Con 2 amigos activos todavía no hay mes gratis', (await dias(Ana.id)) === 0)
+    check('Con 2 amigos activos todavía no hay mes gratis', Math.abs((await dias(Ana.id)) - dA0) < 0.05)
     await amigoActivo('Dani', Ana.id)
     const dA3 = await dias(Ana.id)
-    check('3 amigos activos → Ana (FREE) gana 30 días de KIRI PLUS', dA3 > 29.9 && dA3 <= 30.01, dA3.toFixed(2))
+    check('3 amigos activos → Ana (sin pagar) gana 30 días de KIRI BÁSICO, no PLUS', Math.abs(dA3 - dA0 - 30) < 0.05 && (await dias(Ana.id, 'pruebaPlusHasta')) === 0, (dA3 - dA0).toFixed(2))
     invalidarPlan(Ana.id)
     const planAna = await call(Ana, 'GET', '/plan')
     check('Mi plan de Ana: 3 activos, siguiente premio en 5 (faltan 2) y el nivel de 3 logrado',
@@ -174,28 +177,30 @@ async function main() {
       && planAna.referidos?.niveles?.find((n: any) => n.amigos === 3)?.logrado === true,
       { activos: planAna.referidos?.activos, siguiente: planAna.referidos?.siguiente })
     check('…y muestra los premios ganados (bono por Beto, nivel 1 y nivel 3)', (planAna.referidos?.premios ?? []).length >= 3, planAna.referidos?.premios?.map((p: any) => p.premio))
-    check('Ana ve la oferta para sus amigos: 30 días de prueba', planAna.referidos?.reglas?.pruebaAmigoDias === 30)
+    check('Ana ve la oferta para sus amigos: 30 días de prueba y el árbol Cerezo', planAna.referidos?.reglas?.pruebaAmigoDias === 30 && planAna.referidos?.reglas?.arbolAmigo === 'Cerezo')
 
     // ── 10 amigos activos pero ninguno paga → todavía no hay PRO ──
     const extra: { id: string; correo: string }[] = []
     for (const n of ['Eva', 'Fer', 'Gabo', 'Hugo', 'Ines', 'Juan', 'Kike']) extra.push(await crear(n, { invitedById: Ana.id, isActive: true, referidoActivadoEn: new Date() }))
     await revisarNiveles(Ana.id)
     check('5 amigos → insignia "Jardinero social"', !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: Ana.id, badgeId: 'ref_jardinero_social' } } })))
-    check('10 activos sin ninguno con plan pago → aún no gana los 3 meses de PRO', (await dias(Ana.id, 'pruebaProHasta')) === 0)
+    const dA10 = await dias(Ana.id)
+    check('10 activos sin ninguno con plan pago → aún no gana los 3 meses', !(await prisma.referidoPremio.findUnique({ where: { userId_clave: { userId: Ana.id, clave: 'nivel_10' } } })))
 
     // ── Momento 3: amigos que pagan ──
-    const antes = await dias(Ana.id)
+    const antes = dA10
     const r1 = await pagada(extra[0], 'R-1')
-    check('Eva paga → Ana (FREE) gana 1 mes: +30 días de PLUS', r1.referidoPremiado === true && Math.abs((await dias(Ana.id)) - antes - 30) < 0.05)
+    check('Eva paga → Ana (sin pagar) gana 1 mes: +30 días de KIRI BÁSICO', r1.referidoPremiado === true && Math.abs((await dias(Ana.id)) - antes - 30) < 0.05, ((await dias(Ana.id)) - antes).toFixed(2))
     await pagada(extra[0], 'R-1b')
     check('Una segunda factura de Eva no vuelve a premiar', Math.abs((await dias(Ana.id)) - antes - 30) < 0.05)
     await pagada(extra[1], 'R-2')
-    const dPro = await dias(Ana.id, 'pruebaProHasta')
-    check('10 activos y 2 con plan → 3 meses de KIRI PRO (90 días) e insignia Embajador', dPro > 89.9 && dPro <= 90.05
-      && !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: Ana.id, badgeId: 'ref_embajador' } } })), dPro.toFixed(2))
+    const dNivel = (await dias(Ana.id)) - antes
+    // Eva y Fabio pagan: +30 cada uno, y el nivel de 10 amigos: 3 meses (90 días) de Básico
+    check('10 activos y 2 con plan → 3 meses de Básico (90 días) e insignia Embajador', Math.abs(dNivel - 150) < 0.1
+      && !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: Ana.id, badgeId: 'ref_embajador' } } })), dNivel.toFixed(2))
     invalidarPlan(Ana.id)
     const pAna = await resolverPlan(Ana.id)
-    check('Ana usa KIRI PRO mientras duren (aunque también tenga días de PLUS)', pAna.tier === 'PRO' && pAna.fuente === 'prueba')
+    check('Ya no se presta PRO ni PLUS: Ana sigue en KIRI BÁSICO de prueba', pAna.tier === 'FREE' && pAna.acceso === 'prueba' && (await dias(Ana.id, 'pruebaProHasta')) === 0, { tier: pAna.tier, acceso: pAna.acceso })
 
     // ── Quien ya paga recibe el mes gratis en su factura ──
     const Pedro = await crear('Pedro')

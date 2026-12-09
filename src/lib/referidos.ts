@@ -7,10 +7,13 @@
  * de PLUS solo cuando el amigo PAGABA, hasta 3 amigos. Casi nadie veía un
  * premio (pagar es lento) y a quien ya tenía PRO 10 días de PLUS no le servían.
  *
- * Ahora hay premios en dos momentos y niveles sin tope:
+ * Desde 2026-12-10 todo gira alrededor de KIRI BÁSICO: no se regala PLUS ni
+ * PRO. Quien no paga gana días de Básico; quien paga, descuentos y meses en
+ * su factura. Hay premios en dos momentos y niveles sin tope:
  *
- *  1. El amigo llega con el enlace → 30 días de KIRI PLUS gratis (y, cuando se
- *     suscriba, 30% en su primer mes de PLUS o 10% en PRO).
+ *  1. El amigo llega con el enlace → sus 30 días de prueba del Básico, como
+ *     todos, y de regalo el árbol Cerezo para su isla (ARBOL_INVITADO).
+ *     Cuando se suscriba tiene el precio de bienvenida de todos.
  *  2. El amigo se ACTIVA (3 movimientos en 2 días distintos) → los dos ganan
  *     +20 mensajes, +10 dictados y +5 escaneos de Kiri Coach. Además quien
  *     invitó gana, en cualquier plan, +150 monedas, un cofre raro y 1 capullo
@@ -18,8 +21,8 @@
  *     descuento en su próxima factura por cada amigo, hasta 50% (Authoriza).
  *  3. El amigo PAGA su primera factura → si quien invitó ya paga PLUS o PRO,
  *     gana 50% de descuento en su próxima factura (Authoriza; junto con el 10%
- *     por amigo nunca pasa de un mes gratis). Si está en FREE, 30 días de
- *     KIRI PLUS. Antes de 2026-12-09 era 1 mes gratis de su plan.
+ *     por amigo nunca pasa de un mes gratis). Si no paga, 30 días de KIRI
+ *     BÁSICO. Antes de 2026-12-09 era 1 mes gratis de su plan.
  *  4. Niveles por amigos activos (ver NIVELES_REFERIDOS). Los dos más grandes
  *     piden además algunos amigos con plan pago, para que no se puedan ganar
  *     con cuentas falsas.
@@ -32,7 +35,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '../config/database.js'
 import { env } from '../config/env.js'
 import { avisar } from './push.js'
-import { resolverPlan, invalidarPlan, NOMBRE_PLAN, type Tier } from './planes.js'
+import { resolverPlan, invalidarPlan, alargarPruebaBasico, NOMBRE_PLAN, PRUEBA_BASICO_DIAS, type Tier } from './planes.js'
 import { authorizaInternalHeaders } from './legal.js'
 import { periodoIA } from '../middleware/limit-enforcement.js'
 import { ABONOS, premiarAmigoActivo, sinFallar } from './economia.js'
@@ -40,8 +43,10 @@ import { darCapullos } from './capullos.js'
 
 // ─── Reglas ──────────────────────────────────────────────────────────────────
 
-// 30 días desde 2026-11: toda cuenta nueva ya prueba 14 (lib/prueba-plus.ts); llegar invitado da más
-export const PRUEBA_INVITADO_DIAS = 30
+// El invitado prueba el Básico los mismos 30 días que todos (lib/planes.ts)...
+export const PRUEBA_INVITADO_DIAS = PRUEBA_BASICO_DIAS
+// ...y llega con un aspecto de árbol de regalo: el Cerezo (2.200 monedas en la tienda)
+export const ARBOL_INVITADO = { tipo: 'especie', clave: 'cerezo', nombre: 'Cerezo' } as const
 export const DIAS_MES_GANADO = 30
 /** Cuándo un invitado "ya usa Kiri" */
 export const ACTIVACION = { movimientos: 3, dias: 2 }
@@ -60,6 +65,8 @@ type PremioNivel =
   | { tipo: 'insignia'; id: string }
   | { tipo: 'bono_ia'; bono: BonoIA }
   | { tipo: 'mes_plan' }
+  | { tipo: 'meses'; meses: number }
+  /** Solo en premios viejos (antes de 2026-12-10): se entregan como 'meses' */
   | { tipo: 'meses_pro'; meses: number }
 
 export interface NivelReferido {
@@ -80,10 +87,10 @@ export const NIVELES_REFERIDOS: NivelReferido[] = [
     premios: [{ tipo: 'mes_plan' }] },
   { clave: 'nivel_5', amigos: 5, pagados: 0, icono: '🌳', titulo: 'Insignia "Jardinero social" + 50 mensajes, 20 dictados y 10 escaneos extra',
     premios: [{ tipo: 'insignia', id: 'ref_jardinero_social' }, { tipo: 'bono_ia', bono: { coach: 50, dictado: 20, escaneo: 10 } }] },
-  { clave: 'nivel_10', amigos: 10, pagados: 2, icono: '👑', titulo: '3 meses de KIRI PRO + insignia "Embajador Kiri"',
-    premios: [{ tipo: 'meses_pro', meses: 3 }, { tipo: 'insignia', id: 'ref_embajador' }] },
-  { clave: 'nivel_25', amigos: 25, pagados: 5, icono: '🏆', titulo: 'KIRI PRO por 1 año',
-    premios: [{ tipo: 'meses_pro', meses: 12 }] },
+  { clave: 'nivel_10', amigos: 10, pagados: 2, icono: '👑', titulo: '3 meses gratis de tu plan + insignia "Embajador Kiri"',
+    premios: [{ tipo: 'meses', meses: 3 }, { tipo: 'insignia', id: 'ref_embajador' }] },
+  { clave: 'nivel_25', amigos: 25, pagados: 5, icono: '🏆', titulo: '1 año gratis de tu plan',
+    premios: [{ tipo: 'meses', meses: 12 }] },
 ]
 
 // ─── Utilidades ──────────────────────────────────────────────────────────────
@@ -138,11 +145,11 @@ export async function reservarPremio(userId: string, clave: string, premio: stri
   }
 }
 
-/** El plan que de verdad paga (contrato facturable), si paga alguno. */
+/** El plan que de verdad paga con factura (contrato facturable, Básico incluido), si paga alguno. */
 async function planPagado(userId: string): Promise<Tier | null> {
   const plan = await resolverPlan(userId)
   const tier = plan.fuente === 'contrato' ? plan.tier : plan.tierContrato
-  return tier && tier !== 'FREE' && plan.isBillable ? tier : null
+  return tier && plan.isBillable ? tier : null
 }
 
 /** Meses gratis en el contrato pago, en Authoriza. null = no se pudo (caído). */
@@ -208,28 +215,26 @@ export async function alargarPrestado(userId: string, tier: 'PLUS' | 'PRO', dias
 }
 
 /**
- * "1 mes gratis de tu plan" o "N meses de PRO". Quien ya paga ese plan (o uno
- * mayor) lo recibe como meses gratis en su factura; si no, se le presta el
- * plan en Kiri. Devuelve el texto del premio y si quedó pendiente.
+ * "N meses gratis de tu plan". Quien paga con factura los recibe como meses
+ * gratis en su contrato (Authoriza); quien no paga, como días de KIRI BÁSICO.
+ * Nunca se presta PLUS ni PRO. Devuelve el texto del premio y si quedó pendiente.
  */
-async function darMeses(userId: string, tipo: 'mes_plan' | 'meses_pro', meses: number): Promise<{ texto: string; pendiente: boolean }> {
+async function darMeses(userId: string, meses: number): Promise<{ texto: string; pendiente: boolean }> {
   const pagado = await planPagado(userId)
-  const enFactura = tipo === 'mes_plan' ? !!pagado : pagado === 'PRO'
-  if (enFactura) {
+  if (pagado) {
     const r = await mesesGratisEnFactura(userId, meses)
-    const nombre = NOMBRE_PLAN[tipo === 'mes_plan' ? pagado! : 'PRO']
+    const nombre = NOMBRE_PLAN[pagado]
     const texto = meses === 1 ? `1 mes gratis de ${nombre} en tu próxima factura` : `${meses} meses gratis de ${nombre} en tus facturas`
     if (r === null) return { texto, pendiente: true }
     if (r.applied) return { texto, pendiente: false }
-    // Authoriza no encontró un contrato pago propio: se presta el plan en Kiri
+    // Authoriza no encontró un contrato pago propio: días de Básico
   }
-  if (tipo === 'meses_pro') {
-    await alargarPrestado(userId, 'PRO', meses * DIAS_MES_GANADO)
-    return { texto: meses === 12 ? 'KIRI PRO por 1 año' : `${meses} meses de KIRI PRO`, pendiente: false }
-  }
-  await alargarPrestado(userId, 'PLUS', meses * DIAS_MES_GANADO)
-  return { texto: `${meses * DIAS_MES_GANADO} días de KIRI PLUS`, pendiente: false }
+  await alargarPruebaBasico(userId, meses * DIAS_MES_GANADO)
+  return { texto: meses === 12 ? '1 año de KIRI BÁSICO gratis' : `${meses * DIAS_MES_GANADO} días de KIRI BÁSICO gratis`, pendiente: false }
 }
+
+/** Meses de un premio de nivel (los viejos de PRO se entregan igual, como meses) */
+const mesesDe = (p: PremioNivel) => p.tipo === 'meses' || p.tipo === 'meses_pro' ? p.meses : 1
 
 async function darInsignia(userId: string, badgeId: string) {
   await prisma.userBadge.upsert({ where: { userId_badgeId: { userId, badgeId } }, update: {}, create: { userId, badgeId } })
@@ -283,12 +288,12 @@ export async function revisarNiveles(inviterId: string): Promise<string[]> {
       if (p.tipo === 'insignia') await darInsignia(inviterId, p.id)
       else if (p.tipo === 'bono_ia') await darBonoIA(inviterId, p.bono, n.clave)
       else {
-        const r = await darMeses(inviterId, p.tipo, p.tipo === 'meses_pro' ? p.meses : 1)
+        const r = await darMeses(inviterId, mesesDe(p))
         textos.push(r.texto)
         pendiente ||= r.pendiente
       }
     }
-    const premio = textos.length ? n.titulo.replace(/1 mes gratis de tu plan|\d+ meses de KIRI PRO|KIRI PRO por 1 año/, textos[0]) : n.titulo
+    const premio = textos.length ? n.titulo.replace(/1 mes gratis de tu plan|\d+ meses gratis de tu plan|1 año gratis de tu plan/, textos[0]) : n.titulo
     await prisma.referidoPremio.update({
       where: { id },
       data: { premio, estado: pendiente ? 'pendiente' : 'entregado', detalle: { nivel: n.amigos, premios: n.premios } as unknown as Prisma.InputJsonValue },
@@ -301,16 +306,20 @@ export async function revisarNiveles(inviterId: string): Promise<string[]> {
 
 // ─── Momento 1: llega con el enlace (cuenta activa) ──────────────────────────
 
-/** 30 días de KIRI PLUS para el invitado nuevo (una sola vez). */
+/**
+ * El invitado nuevo: su prueba del Básico empieza como la de todos
+ * (lib/planes.ts) y de regalo recibe el árbol Cerezo, una sola vez.
+ */
 export async function darPruebaInvitado(inviteeId: string, nombreQuienInvita?: string): Promise<boolean> {
-  const id = await reservarPremio(inviteeId, 'prueba_invitado', `${PRUEBA_INVITADO_DIAS} días de KIRI PLUS gratis`)
+  const id = await reservarPremio(inviteeId, 'prueba_invitado', `El árbol ${ARBOL_INVITADO.nombre} de regalo`)
   if (!id) return false
-  await alargarPrestado(inviteeId, 'PLUS', PRUEBA_INVITADO_DIAS)
+  await resolverPlan(inviteeId).catch(() => null)
+  await prisma.userCosmetic.createMany({ data: [{ userId: inviteeId, tipo: ARBOL_INVITADO.tipo, clave: ARBOL_INVITADO.clave, origen: 'invitado' }], skipDuplicates: true })
   avisarReferido(
     inviteeId,
-    `🎁 Tienes ${PRUEBA_INVITADO_DIAS} días de KIRI PLUS gratis`,
-    `${nombreQuienInvita ? `Por llegar con el enlace de ${nombreQuienInvita}. ` : ''}Registra tus primeros movimientos y los dos ganan más mensajes con Kiri Coach.`,
-    '/mi-plan',
+    `🌸 Te regalaron el árbol ${ARBOL_INVITADO.nombre}`,
+    `${nombreQuienInvita ? `Por llegar con el enlace de ${nombreQuienInvita}. ` : ''}Ya es tuyo: póntelo en la tienda del jardín, en Árboles. Registra tus primeros movimientos y los dos ganan más mensajes con Kiri Coach.`,
+    '/jardin',
   )
   return true
 }
@@ -441,7 +450,7 @@ export async function premiarPagoDeReferido(userId: string): Promise<{ premiado:
 
 /**
  * El amigo se suscribió: quien ya paga gana 50% en su próxima factura; quien
- * está en FREE (o no tiene contrato propio), 30 días de KIRI PLUS. Si su
+ * no paga (o no tiene contrato propio), 30 días de KIRI BÁSICO. Si su
  * próxima factura ya está cubierta al 100%, el premio pasa a 1 mes gratis.
  */
 async function darPremioSuscripcion(inviterId: string): Promise<{ texto: string; pendiente: boolean; detalle: (x: { amigo: string }) => Prisma.InputJsonValue }> {
@@ -453,16 +462,16 @@ async function darPremioSuscripcion(inviterId: string): Promise<{ texto: string;
     const r = await descuentoEnFactura(inviterId, s)
     if (r === null) return comoDescuento(texto, true)
     if (r.applied) return comoDescuento(r.pct && r.pct > s.pct ? `${texto} (llevas ${r.pct}%)` : texto, false)
-    if (r.tope) return comoMes(await darMeses(inviterId, 'mes_plan', 1))
-    // Authoriza no encontró un contrato pago propio: se presta PLUS en Kiri
+    if (r.tope) return comoMes(await darMeses(inviterId, 1))
+    // Authoriza no encontró un contrato pago propio: días de Básico
   }
-  await alargarPrestado(inviterId, 'PLUS', DIAS_MES_GANADO)
-  return comoMes({ texto: `${DIAS_MES_GANADO} días de KIRI PLUS`, pendiente: false })
+  await alargarPruebaBasico(inviterId, DIAS_MES_GANADO)
+  return comoMes({ texto: `${DIAS_MES_GANADO} días de KIRI BÁSICO gratis`, pendiente: false })
 }
 
 /** Reintenta los meses gratis que Authoriza no alcanzó a confirmar. */
 export async function reintentarPendientes(userId: string): Promise<void> {
-  const pendientes = await prisma.referidoPremio.findMany({ where: { userId, estado: 'pendiente' }, take: 5 })
+  const pendientes = await prisma.referidoPremio.findMany({ where: { userId, estado: 'pendiente' }, orderBy: { createdAt: 'asc' }, take: 5 })
   for (const p of pendientes) {
     const det = p.detalle as { tipo?: string; pct?: number; tope?: number } | null
     if (det?.tipo === 'descuento_factura') {
@@ -471,10 +480,10 @@ export async function reintentarPendientes(userId: string): Promise<void> {
       continue
     }
     const premios = ((p.detalle as { premios?: PremioNivel[] } | null)?.premios ?? [{ tipo: 'mes_plan' }])
-      .filter((x): x is Extract<PremioNivel, { tipo: 'mes_plan' | 'meses_pro' }> => x.tipo === 'mes_plan' || x.tipo === 'meses_pro')
+      .filter(x => x.tipo === 'mes_plan' || x.tipo === 'meses' || x.tipo === 'meses_pro')
     let pendiente = false
     for (const x of premios) {
-      const r = await darMeses(userId, x.tipo, x.tipo === 'meses_pro' ? x.meses : 1)
+      const r = await darMeses(userId, mesesDe(x))
       pendiente ||= r.pendiente
     }
     if (!pendiente) await prisma.referidoPremio.update({ where: { id: p.id }, data: { estado: 'entregado' } })
@@ -516,7 +525,7 @@ export async function resumenReferidos(userId: string) {
       amigo: (p.detalle as { amigo?: string } | null)?.amigo ?? null,
     })),
     reglas: {
-      pruebaAmigoDias: PRUEBA_INVITADO_DIAS, bonoActivacion: BONO_ACTIVACION, activacion: ACTIVACION,
+      pruebaAmigoDias: PRUEBA_INVITADO_DIAS, arbolAmigo: ARBOL_INVITADO.nombre, bonoActivacion: BONO_ACTIVACION, activacion: ACTIVACION,
       porAmigo: { monedas: ABONOS.amigo.monedas, cofre: 'raro', capullos: CAPULLOS_POR_AMIGO },
       descuentoPorAmigo: DESCUENTO_POR_AMIGO,
       descuentoPorSuscripcion: DESCUENTO_POR_SUSCRIPCION,

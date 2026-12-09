@@ -21,7 +21,6 @@ import { prisma } from '../config/database.js'
 import { emitToUser, SOCKET_EVENTS } from './socket.js'
 import { pushReferralJoined, pushInviteAccepted } from './push.js'
 import { recordOnboardingAction, recordSemanalAction } from './missions.js'
-import { DESCUENTO_INVITADO } from './planes.js'
 import { darPruebaInvitado, premiarPagoDeReferido, contarAmigos, textoFalta, PRUEBA_INVITADO_DIAS, BONO_ACTIVACION, textoBono } from './referidos.js'
 
 const ROLE_LABEL: Record<ConnectionRole, string> = { FRIEND: 'amigo', FAMILY: 'familia', PARTNER: 'pareja' }
@@ -149,7 +148,7 @@ export async function acreditarReferido(nuevoUsuarioId: string): Promise<void> {
     const rolTexto = conn ? ROLE_LABEL[role] : null
     await recordOnboardingAction(inviterId, 'invitar_amigo')
 
-    // El invitado: 30 días de KIRI PLUS gratis (una sola vez). Quien invita
+    // El invitado: el árbol Cerezo de regalo (una sola vez). Quien invita
     // gana cuando el amigo empiece a usar Kiri y cuando pague (lib/referidos.ts).
     const inviter = await prisma.user.findUnique({ where: { id: inviterId }, select: { nombre: true } })
     await darPruebaInvitado(nuevoUsuarioId, inviter?.nombre)
@@ -203,4 +202,4 @@ export async function premiarReferidoPorPago(userId: string): Promise<{ premiado
 }
 
 /** Texto corto de lo que gana el amigo, para los mensajes de invitación. */
-export const OFERTA_AMIGO = `${PRUEBA_INVITADO_DIAS} días de KIRI PLUS gratis y ${DESCUENTO_INVITADO.PLUS}% en su primer mes`
+export const OFERTA_AMIGO = `${PRUEBA_INVITADO_DIAS} días gratis de Kiri y el árbol Cerezo de regalo`

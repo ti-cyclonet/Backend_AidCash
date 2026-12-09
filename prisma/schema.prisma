@@ -96,6 +96,13 @@ model User {
   // plan mientras dure; a quien ya paga PRO se le dan como meses gratis en su
   // factura (Authoriza) en vez de esto.
   pruebaProHasta        DateTime? @map("prueba_pro_hasta")
+  // KIRI BÁSICO (2026-12-10): ya no hay plan gratis. Hasta cuándo va su prueba
+  // del Básico (30 días; 45 si llegó invitada) más los días de Básico ganados
+  // invitando. Sin plan pago y con esta fecha vencida, la app queda bloqueada
+  // salvo Mi plan y Perfil (lib/planes.ts → acceso).
+  pruebaBasicoHasta     DateTime? @map("prueba_basico_hasta")
+  // Ya vio la ventana "Kiri se actualizó" con el cambio de planes
+  novedadesPlanVistoEn  DateTime? @map("novedades_plan_visto_en")
   // Llegó invitado y ya usa Kiri de verdad (3 movimientos en 2 días distintos):
   // en ese momento los dos ganan el bono de Kiri Coach. Se marca una sola vez.
   referidoActivadoEn    DateTime? @map("referido_activado_en")
@@ -127,7 +134,7 @@ model User {
   jardinEquipado        Json?              @map("jardin_equipado")
   // Último nivel del árbol que ya dio su cofre raro (null = aún no se revisó)
   jardinNivelPremiado   Int?               @map("jardin_nivel_premiado")
-  // Plan comprado dentro de la app (App Store / Google Play vía RevenueCat): PLUS o PRO hasta esa fecha
+  // Plan comprado dentro de la app (App Store / Google Play vía RevenueCat): BASICO, PLUS o PRO hasta esa fecha
   planTienda            String?            @map("plan_tienda")
   planTiendaHasta       DateTime?          @map("plan_tienda_hasta")
   movimientosMonedas    CoinLedger[]

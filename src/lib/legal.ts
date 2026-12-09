@@ -9,7 +9,7 @@
 import type { Request } from 'express'
 
 export const LEGAL_VERSIONS = {
-  terms: 'kiri-terminos-2026-09-30',
+  terms: 'kiri-terminos-2026-12-10',
   habeasData: 'kiri-datos-2026-09-30',
 } as const
 

@@ -1,6 +1,13 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- * Kiri Finance — Planes (FREE, PLUS, PRO) y el plan efectivo de cada usuario
+ * Kiri Finance — Planes (BÁSICO, PLUS, PRO) y el plan efectivo de cada usuario
+ *
+ * Desde 2026-12-10 no hay plan gratis: KIRI FREE pasó a ser KIRI BÁSICO, un
+ * plan pago y económico. En el código su clave sigue siendo 'FREE' (es el
+ * nivel de funciones de entrada; renombrarla tocaría cada límite). Toda cuenta
+ * prueba el Básico 30 días (quien llega invitada además recibe el árbol
+ * Cerezo, lib/referidos.ts); al terminar, sin un plan
+ * pago la app queda bloqueada salvo Mi plan y Perfil (ver `acceso`).
  * ═══════════════════════════════════════════════════════════════════════════════
  *
  * La fuente de verdad de lo que incluye cada paquete es Authoriza
@@ -54,26 +61,47 @@ export const MATRIZ: Record<string, VarDef> = {
   savedScenarios: { displayName: 'Escenarios guardados en Proyecciones', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   exclusiveBadges: { displayName: 'Insignias exclusivas', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   prioritySupport: { displayName: 'Soporte prioritario', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
-  nCategorias: { displayName: 'categorías de presupuesto', tipo: 'quantity', valores: { FREE: 3, PLUS: 20, PRO: U } },
+  nCategorias: { displayName: 'categorías de presupuesto', tipo: 'quantity', valores: { FREE: 5, PLUS: 20, PRO: U } },
   // En FREE no se limita lo que debes pagar (2026-11): el plan semanal necesita todas tus obligaciones
   nDeudas: { displayName: 'deudas', tipo: 'quantity', valores: { FREE: U, PLUS: U, PRO: U } },
   nGastosFijos: { displayName: 'gastos fijos', tipo: 'quantity', valores: { FREE: U, PLUS: U, PRO: U } },
-  nBolsillos: { displayName: 'bolsillos de ahorro', tipo: 'quantity', valores: { FREE: 2, PLUS: 10, PRO: U } },
+  nBolsillos: { displayName: 'bolsillos de ahorro', tipo: 'quantity', valores: { FREE: 3, PLUS: 10, PRO: U } },
   nMeDeben: { displayName: 'registros de "Me deben"', tipo: 'quantity', valores: { FREE: 1, PLUS: U, PRO: U } },
   nIngresosExtra: { displayName: 'ingresos extra', tipo: 'quantity', valores: { FREE: 2, PLUS: U, PRO: U } },
-  nConexiones: { displayName: 'conexiones en Social', tipo: 'quantity', valores: { FREE: 2, PLUS: 20, PRO: U } },
+  nConexiones: { displayName: 'conexiones en Social', tipo: 'quantity', valores: { FREE: 5, PLUS: 20, PRO: U } },
   nBolsillosCompartidos: { displayName: 'bolsillos compartidos', tipo: 'quantity', valores: { FREE: 0, PLUS: 3, PRO: U } },
   nPrestamos: { displayName: 'préstamos entre usuarios', tipo: 'quantity', valores: { FREE: 0, PLUS: U, PRO: U } },
   mesesProyeccion: { displayName: 'meses de proyección', tipo: 'quantity', valores: { FREE: 0, PLUS: 24, PRO: 24 } },
-  mesesHistorial: { displayName: 'meses de historial en Balance', tipo: 'quantity', valores: { FREE: 1, PLUS: 24, PRO: U } },
-  iaMensajesMes: { displayName: 'mensajes con Kiri Coach al mes', tipo: 'quantity', valores: { FREE: 5, PLUS: 150, PRO: 500 } },
-  iaDictadosMes: { displayName: 'dictados por voz al mes', tipo: 'quantity', valores: { FREE: 5, PLUS: 100, PRO: 300 } },
-  iaEscaneosMes: { displayName: 'escaneos de recibos al mes', tipo: 'quantity', valores: { FREE: 3, PLUS: 30, PRO: 100 } },
+  mesesHistorial: { displayName: 'meses de historial en Balance', tipo: 'quantity', valores: { FREE: 3, PLUS: 24, PRO: U } },
+  iaMensajesMes: { displayName: 'mensajes con Kiri Coach al mes', tipo: 'quantity', valores: { FREE: 30, PLUS: 150, PRO: 500 } },
+  iaDictadosMes: { displayName: 'dictados por voz al mes', tipo: 'quantity', valores: { FREE: 20, PLUS: 100, PRO: 300 } },
+  iaEscaneosMes: { displayName: 'escaneos de recibos al mes', tipo: 'quantity', valores: { FREE: 10, PLUS: 30, PRO: 100 } },
   // Capullos que salvan la racha si un día no entras (lib/capullos.ts)
   capullosSemana: { displayName: 'capullos por semana para salvar tu racha', tipo: 'quantity', valores: { FREE: 0, PLUS: 1, PRO: 2 } },
 }
 
-export const NOMBRE_PLAN: Record<Tier, string> = { FREE: 'KIRI FREE', PLUS: 'KIRI PLUS', PRO: 'KIRI PRO' }
+export const NOMBRE_PLAN: Record<Tier, string> = { FREE: 'KIRI BÁSICO', PLUS: 'KIRI PLUS', PRO: 'KIRI PRO' }
+
+// ─── Prueba gratis y precios de bienvenida (2026-12-10) ──────────────────────
+/** Días de prueba del Básico al crear la cuenta (o al entrar tras la actualización) */
+export const PRUEBA_BASICO_DIAS = 30
+/** Cuentas creadas antes de esto ven la ventana "Kiri se actualizó" */
+export const LANZAMIENTO_BASICO = new Date('2026-12-09T05:00:00.000Z')
+/**
+ * Precio del primer mes la PRIMERA vez que alguien se suscribe (cualquier plan,
+ * pago mensual). Precio normal: Básico 4.900, PLUS 14.900, PRO 24.900.
+ */
+export const PRECIO_PRIMER_MES: Record<Tier, number> = { FREE: 2900, PLUS: 7900, PRO: 12900 }
+
+/**
+ * Qué puede hacer la persona en la app:
+ * - 'pago': tiene un plan pago (contrato facturable, PLUS/PRO dado por CycloNet,
+ *   compra en la tienda, días ganados de PLUS/PRO) o es cuenta de QA.
+ * - 'prueba': está en sus días gratis del Básico.
+ * - 'vencido': terminó su prueba y no tiene plan → solo Mi plan y Perfil.
+ * - 'libre': Authoriza no respondió y no se sabe: no se bloquea a nadie.
+ */
+export type Acceso = 'pago' | 'prueba' | 'vencido' | 'libre'
 const ORDEN: Tier[] = ['FREE', 'PLUS', 'PRO']
 
 /** 'prueba' = plan prestado por el programa de invitados (prueba del invitado o meses ganados; no hay prueba al registrarse solo ni PLUS por la pareja) */
@@ -91,9 +119,13 @@ export interface PlanResuelto {
   pruebaHasta?: string | null
   /** Con plan prestado encima de uno pago: el plan que de verdad paga */
   tierContrato?: Tier
+  /** Si puede usar la app (ver Acceso) */
+  acceso: Acceso
+  /** Hasta cuándo va su prueba del Básico (o los días de Básico ganados invitando) */
+  pruebaBasicoHasta?: string | null
 }
 
-/** "KIRI PRO", "CYCLON PLUS" (paquete maestro = PRO), "KIRI PLUS", resto FREE */
+/** "KIRI PRO", "CYCLON PLUS" (paquete maestro = PRO), "KIRI PLUS", resto (KIRI BÁSICO, KIRI FREE) = 'FREE' */
 export function tierDeNombre(nombre: string | null | undefined): Tier {
   const n = (nombre ?? '').toUpperCase()
   if (n.includes('PRO') || n.includes('CYCLON')) return 'PRO'
@@ -172,7 +204,7 @@ export function invalidarPlan(userId?: string, correo?: string) {
 
 async function planPropio(user: { id: string; correo: string; pruebaPlusHasta: Date | null }): Promise<PlanResuelto> {
   if (tieneAccesoCompleto(user.correo)) {
-    return { tier: 'PRO', planName: 'KIRI PRO (Test)', fuente: 'acceso', ...planDeMatriz('PRO'), isBillable: false }
+    return { tier: 'PRO', planName: 'KIRI PRO (Test)', fuente: 'acceso', ...planDeMatriz('PRO'), isBillable: false, acceso: 'pago' }
   }
   const { data, ok } = await contratoKiri(user.correo)
   const tier = data ? tierDeNombre(data.packageName) : 'FREE'
@@ -184,11 +216,17 @@ async function planPropio(user: { id: string; correo: string; pruebaPlusHasta: D
     if (esFeature) base.features[v.variableName] = Number(v.maxValue) === 1
     else base.limites[v.variableName] = { displayName: v.displayName || def?.displayName || v.variableName, maxValue: Number(v.maxValue) }
   }
+  // Paga si su contrato se factura (incluido el Básico) o si CycloNet le dio
+  // PLUS/PRO sin facturar (cuentas internas). El contrato "KIRI FREE" que
+  // Authoriza crea al registrarse NO cuenta: es solo la cuenta base.
+  const paga = !!data && (data.isBillable === true || tier !== 'FREE')
   return {
     tier, ...base,
-    planName: data?.packageName ?? NOMBRE_PLAN.FREE,
+    // El contrato base "KIRI FREE" se muestra como el plan de hoy: KIRI BÁSICO
+    planName: data?.packageName && paga ? data.packageName : NOMBRE_PLAN.FREE,
     fuente: !ok ? 'sin_conexion' : data ? 'contrato' : 'gratis',
     contractId: data?.contractId, isBillable: data?.isBillable ?? false,
+    acceso: !ok ? 'libre' : paga ? 'pago' : 'vencido',
   }
 }
 
@@ -206,8 +244,8 @@ export async function resolverPlan(userId: string): Promise<PlanResuelto> {
   const c = cachePlan.get(userId)
   if (c && c.expira > Date.now()) return c.plan
 
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, correo: true, pruebaPlusHasta: true, pruebaProHasta: true, planTienda: true, planTiendaHasta: true } })
-  if (!user) return { tier: 'FREE', planName: NOMBRE_PLAN.FREE, fuente: 'gratis', ...planDeMatriz('FREE') }
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, correo: true, isActive: true, pruebaPlusHasta: true, pruebaProHasta: true, pruebaBasicoHasta: true, planTienda: true, planTiendaHasta: true } })
+  if (!user) return { tier: 'FREE', planName: NOMBRE_PLAN.FREE, fuente: 'gratis', ...planDeMatriz('FREE'), acceso: 'vencido' }
 
   let plan = await planPropio(user)
 
@@ -229,18 +267,68 @@ export async function resolverPlan(userId: string): Promise<PlanResuelto> {
       fuente: plan.fuente === 'sin_conexion' ? 'sin_conexion' : 'prueba',
       pruebaHasta: prestado.hasta.toISOString(),
       // Lo que paga (si paga): Mi plan muestra "PRO ganado · tu plan es PLUS"
-      tierContrato: plan.fuente === 'contrato' ? plan.tier : undefined,
+      tierContrato: plan.fuente === 'contrato' && plan.acceso === 'pago' ? plan.tier : undefined,
+      // Días de PLUS/PRO que ya tenía (prueba vieja o meses ganados): se respetan
+      acceso: plan.acceso === 'libre' ? 'libre' : 'pago',
     }
   }
 
   // Suscripción comprada en la app (App Store / Google Play): vale mientras esté vigente y solo sube el plan
-  const tierTienda = user.planTienda === 'PRO' || user.planTienda === 'PLUS' ? user.planTienda as Tier : null
-  if (tierTienda && user.planTiendaHasta && user.planTiendaHasta > ahora && ORDEN.indexOf(tierTienda) > ORDEN.indexOf(plan.tier)) {
-    plan = { ...plan, tier: tierTienda, ...planDeMatriz(tierTienda), planName: NOMBRE_PLAN[tierTienda], fuente: 'tienda', pruebaHasta: user.planTiendaHasta.toISOString() }
+  // (BASICO = el Básico comprado en la tienda: no sube funciones, pero paga)
+  const tierTienda: Tier | null = user.planTienda === 'PRO' || user.planTienda === 'PLUS' ? user.planTienda as Tier : user.planTienda === 'BASICO' ? 'FREE' : null
+  if (tierTienda && user.planTiendaHasta && user.planTiendaHasta > ahora && (ORDEN.indexOf(tierTienda) > ORDEN.indexOf(plan.tier) || plan.acceso !== 'pago')) {
+    const sube = ORDEN.indexOf(tierTienda) >= ORDEN.indexOf(plan.tier)
+    plan = sube
+      ? { ...plan, tier: tierTienda, ...planDeMatriz(tierTienda), planName: NOMBRE_PLAN[tierTienda], fuente: 'tienda', pruebaHasta: user.planTiendaHasta.toISOString(), acceso: 'pago' }
+      : { ...plan, acceso: 'pago' }
   }
+
+  // Sin plan pago: la prueba del Básico. La primera vez que se resuelve el plan
+  // de una cuenta activa (nueva, o que ya existía antes de la actualización)
+  // empieza su prueba de 30 días.
+  if (plan.acceso === 'vencido' || plan.acceso === 'libre') {
+    let hasta = user.pruebaBasicoHasta
+    if (!hasta && user.isActive) hasta = await empezarPruebaBasico(user)
+    if (hasta) {
+      plan = { ...plan, pruebaBasicoHasta: hasta.toISOString() }
+      if (hasta > ahora) plan.acceso = 'prueba'
+    }
+  } else if (user.pruebaBasicoHasta) plan = { ...plan, pruebaBasicoHasta: user.pruebaBasicoHasta.toISOString() }
 
   cachePlan.set(userId, { plan, expira: Date.now() + 60 * 1000 })
   return plan
+}
+
+/**
+ * Empieza la prueba del Básico (una sola vez por persona: ReferidoPremio
+ * "prueba_basico"). Devuelve hasta cuándo va, o null si ya la tuvo.
+ */
+async function empezarPruebaBasico(user: { id: string }): Promise<Date | null> {
+  const dias = PRUEBA_BASICO_DIAS
+  const hasta = new Date(Date.now() + dias * 86_400_000)
+  try {
+    await prisma.referidoPremio.create({ data: { userId: user.id, clave: 'prueba_basico', premio: `${dias} días de KIRI BÁSICO gratis`, detalle: { dias } } })
+  } catch (e) {
+    if ((e as { code?: string }).code !== 'P2002') throw e
+    // Otra petición la empezó al mismo tiempo: usar su fecha
+    const u = await prisma.user.findUnique({ where: { id: user.id }, select: { pruebaBasicoHasta: true } })
+    return u?.pruebaBasicoHasta ?? null
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { pruebaBasicoHasta: hasta } })
+  return hasta
+}
+
+/** Suma días de Básico gratis (premios de Invita y gana a quien no paga). */
+export async function alargarPruebaBasico(userId: string, dias: number): Promise<Date> {
+  // Si su prueba aún no empezó, primero sus 30 días; el premio se suma después
+  const antes = await prisma.user.findUnique({ where: { id: userId }, select: { pruebaBasicoHasta: true } })
+  if (!antes?.pruebaBasicoHasta) { invalidarPlan(userId); await resolverPlan(userId) }
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { pruebaBasicoHasta: true } })
+  const desde = u?.pruebaBasicoHasta && u.pruebaBasicoHasta > new Date() ? u.pruebaBasicoHasta : new Date()
+  const hasta = new Date(desde.getTime() + dias * 86_400_000)
+  await prisma.user.update({ where: { id: userId }, data: { pruebaBasicoHasta: hasta } })
+  invalidarPlan(userId)
+  return hasta
 }
 
 /** Olvida el plan guardado en memoria (después de una compra en la tienda). */
@@ -264,18 +352,23 @@ export function inicioHistorial(meses: number, now: Date = new Date()): Date | n
   return new Date(now.getFullYear(), now.getMonth() - Math.max(0, meses - 1), 1)
 }
 
-// ─── Invitaciones ────────────────────────────────────────────────────────────
-// El amigo invitado: 30 días de KIRI PLUS gratis y, cuando se suscribe, 30% en
-// su primer mes de PLUS o 10% en PRO (solo pago mensual; se aplica en la
-// primera factura, en Authoriza). Antes de 2026-12-09 era 50% / 30%. Lo que
-// gana quien invita está en lib/referidos.ts (bono de Kiri Coach, premios por
-// amigo, 50% en su factura cuando el amigo se suscribe y niveles sin tope).
-export const DESCUENTO_INVITADO: Record<'PLUS' | 'PRO', number> = { PLUS: 30, PRO: 10 }
+// ─── Precio de bienvenida ────────────────────────────────────────────────────
+// Antes (hasta 2026-12-09) solo el invitado tenía descuento en su primer mes
+// (30% PLUS / 10% PRO). Ahora TODOS tienen precio de bienvenida la primera vez
+// que se suscriben (PRECIO_PRIMER_MES), pagando mensual; se aplica en la
+// primera factura (Authoriza) o como oferta de bienvenida en la tienda.
 
-/** Descuento de invitado que aún puede usar (null si no llegó invitado o ya lo usó). */
-export async function descuentoInvitadoDisponible(userId: string): Promise<typeof DESCUENTO_INVITADO | null> {
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { invitedById: true, descuentoReferidoUsado: true, primerPagoEn: true } })
-  return u?.invitedById && !u.descuentoReferidoUsado && !u.primerPagoEn ? DESCUENTO_INVITADO : null
+/** Precios del primer mes si aún no ha pagado nunca (null si ya pagó o ya lo usó). */
+export async function precioPrimerMesDisponible(userId: string): Promise<typeof PRECIO_PRIMER_MES | null> {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { descuentoReferidoUsado: true, primerPagoEn: true } })
+  return u && !u.descuentoReferidoUsado && !u.primerPagoEn ? PRECIO_PRIMER_MES : null
+}
+
+/** % de descuento de la primera factura para que el primer mes quede en su precio de bienvenida. */
+export function pctPrimerMes(tier: Tier, precioMensual: number): number {
+  const p = PRECIO_PRIMER_MES[tier]
+  if (!(precioMensual > p)) return 0
+  return Math.round((1 - p / precioMensual) * 10000) / 100
 }
 
 // ─── Insignias exclusivas de KIRI PRO ────────────────────────────────────────

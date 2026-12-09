@@ -7,12 +7,11 @@ import { verifyCredentials } from '../lib/authoriza-auth.js'
 import { env } from '../config/env.js'
 import { prisma } from '../config/database.js'
 import { acreditarReferido, premiarReferidoPorPago } from '../lib/invitaciones.js'
-import { resolverPlan, invalidarPlan, otorgarInsigniaPro, descuentoInvitadoDisponible, tierDeNombre, DESCUENTO_INVITADO } from '../lib/planes.js'
+import { resolverPlan, invalidarPlan, otorgarInsigniaPro, precioPrimerMesDisponible, pctPrimerMes, tierDeNombre, PRUEBA_BASICO_DIAS, LANZAMIENTO_BASICO } from '../lib/planes.js'
 import { resumenReferidos } from '../lib/referidos.js'
 import { avisar } from '../lib/push.js'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
-import { estadoPruebaBienvenida } from '../lib/prueba-plus.js'
 import { registrarEvento } from '../lib/plan-eventos.js'
 
 const router = Router()
@@ -30,11 +29,13 @@ router.get('/', authMiddleware, async (req: Request, res: Response) => {
     // Primero el resumen de invitados: puede entregar premios pendientes que
     // cambian el plan (meses ganados), y así el plan ya sale actualizado
     const referidos = await resumenReferidos(userId)
-    const [plan, descuentoInvitado, primerMesInvitado] = await Promise.all([
+    const [plan, precioPrimerMes, primerMesInvitado, u] = await Promise.all([
       resolverPlan(userId),
-      descuentoInvitadoDisponible(userId),
+      precioPrimerMesDisponible(userId),
       primerMesConDescuento(userId),
+      prisma.user.findUnique({ where: { id: userId }, select: { novedadesPlanVistoEn: true, createdAt: true } }),
     ])
+    const hasta = plan.pruebaBasicoHasta ? new Date(plan.pruebaBasicoHasta) : null
     if (plan.features.exclusiveBadges) otorgarInsigniaPro(userId, 'pro_jardin_dorado')
     return res.json({
       planName: plan.planName,
@@ -48,19 +49,33 @@ router.get('/', authMiddleware, async (req: Request, res: Response) => {
       pruebaHasta: plan.pruebaHasta ?? null,
       // Con un plan ganado encima de uno pago: lo que de verdad paga
       tierContrato: plan.tierContrato ?? null,
-      // { PLUS: 50, PRO: 30 } si llegó invitado y aún no lo ha usado
-      descuentoInvitado,
-      // Ya pagó su primera factura con descuento de invitado: { pct, hasta } durante ese mes
+      // Si puede usar la app: 'pago' | 'prueba' | 'vencido' | 'libre' (lib/planes.ts)
+      acceso: plan.acceso,
+      // Prueba del Básico: hasta cuándo y cuántos días le quedan
+      pruebaBasico: hasta ? {
+        hasta: hasta.toISOString(),
+        diasRestantes: Math.max(0, Math.ceil((hasta.getTime() - Date.now()) / 86_400_000)),
+        diasTotales: PRUEBA_BASICO_DIAS,
+      } : null,
+      // Ventana "Kiri se actualizó": cuentas creadas antes del cambio que aún no la ven
+      novedadesPendientes: !u?.novedadesPlanVistoEn && !!u && u.createdAt < LANZAMIENTO_BASICO,
+      // { FREE: 2900, PLUS: 7900, PRO: 12900 } si nunca ha pagado (precio del primer mes)
+      precioPrimerMes,
+      // Ya pagó su primera factura con descuento: { pct, hasta } durante ese mes
       primerMesInvitado,
-      // Prueba de PLUS (bienvenida o de invitado): días que le quedan, o recién terminada
-      pruebaPlus: await estadoPruebaBienvenida(userId, plan.tier, plan.fuente).catch(() => null),
       // Invita y gana: amigos (registrados, activos, con plan), niveles, siguiente premio y premios ganados
-      referidos: { ...referidos, suscritos: referidos.pagados, descuentoAmigo: DESCUENTO_INVITADO },
+      referidos: { ...referidos, suscritos: referidos.pagados },
     })
   } catch (error: any) {
     console.error('[Plan] Error fetching plan:', error.message)
     return res.status(503).json({ error: 'No se pudo obtener la información del plan. Intente más tarde.' })
   }
+})
+
+/** POST /api/plan/novedades-visto — cerró la ventana "Kiri se actualizó". */
+router.post('/novedades-visto', authMiddleware, async (req: Request, res: Response) => {
+  await prisma.user.update({ where: { id: req.user!.userId }, data: { novedadesPlanVistoEn: new Date() } }).catch(() => {})
+  res.json({ ok: true })
 })
 
 /**
@@ -78,20 +93,20 @@ router.post('/evento', authMiddleware, (req: Request, res: Response) => {
  * ese primer mes (30 días desde el pago); después paga el precio normal.
  */
 async function primerMesConDescuento(userId: string): Promise<{ pct: number; hasta: string } | null> {
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { invitedById: true, primerPagoEn: true, descuentoPrimerMes: true } })
-  if (!u?.invitedById || !u.primerPagoEn || !u.descuentoPrimerMes) return null
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { primerPagoEn: true, descuentoPrimerMes: true } })
+  if (!u?.primerPagoEn || !u.descuentoPrimerMes) return null
   const hasta = new Date(u.primerPagoEn.getTime() + 30 * 86_400_000)
   return hasta > new Date() ? { pct: u.descuentoPrimerMes, hasta: hasta.toISOString() } : null
 }
 
-/** FREE / PLUS / PRO de un paquete de Kiri según el catálogo de Authoriza (null si no responde). */
-async function tierDePaquete(packageId: string): Promise<'FREE' | 'PLUS' | 'PRO' | null> {
+/** Plan (BÁSICO='FREE' / PLUS / PRO) y precio mensual de un paquete de Kiri según el catálogo de Authoriza (null si no responde). */
+async function tierDePaquete(packageId: string): Promise<{ tier: 'FREE' | 'PLUS' | 'PRO'; precio: number } | null> {
   try {
     const r = await fetch(`${env.AUTHORIZA_API_URL}/api/packages/landing?application=Kiri`, { signal: AbortSignal.timeout(5000) })
     if (!r.ok) return null
-    const paquetes = await r.json() as { packageId?: string; id?: string; name?: string; displayName?: string }[]
+    const paquetes = await r.json() as { packageId?: string; id?: string; name?: string; displayName?: string; price?: number }[]
     const p = Array.isArray(paquetes) ? paquetes.find(x => (x.packageId ?? x.id) === packageId) : null
-    return p ? tierDeNombre(p.name || p.displayName) : null
+    return p ? { tier: tierDeNombre(p.name || p.displayName), precio: Number(p.price) || 0 } : null
   } catch {
     return null
   }
@@ -148,15 +163,16 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
       })
     }
 
-    // Invitado por un amigo: 30% en el primer mes de PLUS o 10% en PRO, solo en
-    // pago mensual. El plan sale del catálogo de Authoriza por packageId (no
-    // del nombre que manda el navegador: así nadie pide "PLUS" en un PRO).
+    // Precio de bienvenida: la primera vez que se suscribe, el primer mes vale
+    // 2.900 (Básico), 7.900 (PLUS) o 12.900 (PRO), solo en pago mensual. El plan
+    // y su precio salen del catálogo de Authoriza por packageId (no del nombre
+    // que manda el navegador: así nadie pide "Básico" en un PRO).
     const anual = billingCycle === 'annual'
     let descuento = 0
-    const disponible = await descuentoInvitadoDisponible((req as any).user.userId)
+    const disponible = await precioPrimerMesDisponible((req as any).user.userId)
     if (disponible && !anual) {
-      const tier = await tierDePaquete(packageId)
-      if (tier === 'PLUS' || tier === 'PRO') descuento = disponible[tier]
+      const paquete = await tierDePaquete(packageId)
+      if (paquete) descuento = pctPrimerMes(paquete.tier, paquete.precio)
     }
 
     // La aceptación de Términos + autorización de datos ES la firma del cliente
@@ -207,10 +223,10 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
     await prisma.user.update({
       where: { id: (req as any).user.userId },
       data: {
-        cambioPlan: { packageId, plan: typeof packageName === 'string' ? packageName.slice(0, 80) : null, ciclo: billingCycle === 'annual' ? 'anual' : 'mensual', fecha: new Date().toISOString(), firmado: aceptaDocumentos, ...(descuento > 0 ? { descuentoPrimerMes: descuento } : {}) },
+        cambioPlan: { packageId, plan: typeof packageName === 'string' ? packageName.slice(0, 80) : null, ciclo: billingCycle === 'annual' ? 'anual' : 'mensual', fecha: new Date().toISOString(), firmado: aceptaDocumentos, ...(descuento > 0 ? { descuentoPrimerMes: Math.round(descuento) } : {}) },
         ...(aceptaDocumentos ? consentLocalData() : {}),
         // Si aún no ha pagado nada, el % que llevará su primera factura (o nada)
-        ...(disponible ? { descuentoPrimerMes: descuento > 0 ? descuento : null } : {}),
+        ...(disponible ? { descuentoPrimerMes: descuento > 0 ? Math.round(descuento) : null } : {}),
       },
     }).catch(() => {})
 
@@ -291,6 +307,13 @@ router.post('/upgrade-from-landing', async (req: Request, res: Response) => {
 
     // If user already exists in Authoriza or was just created, proceed with upgrade
     if (registerRes.ok) {
+      // Precio de bienvenida del primer mes, igual que en Mi plan (solo mensual)
+      let descuento = 0
+      const disponible = await precioPrimerMesDisponible(user.id)
+      if (disponible && billingCycle !== 'annual') {
+        const paquete = await tierDePaquete(packageId)
+        if (paquete) descuento = pctPrimerMes(paquete.tier, paquete.precio)
+      }
       // Call upgrade-plan
       const upgradeUrl = `${env.AUTHORIZA_API_URL}/api/auth/upgrade-plan`
       const upgradeRes = await fetch(upgradeUrl, {
@@ -298,6 +321,7 @@ router.post('/upgrade-from-landing', async (req: Request, res: Response) => {
         // Como servicio: Authoriza guarda la IP/navegador del usuario con la aceptación
         headers: authorizaInternalHeaders(),
         body: JSON.stringify({
+          ...(descuento > 0 ? { firstInvoiceDiscountPct: descuento } : {}),
           email, password, packageId,
           ...consentPayload(req),
           billingCycle: billingCycle === 'annual' ? 'annual' : 'monthly',
@@ -311,8 +335,9 @@ router.post('/upgrade-from-landing', async (req: Request, res: Response) => {
         await prisma.user.update({
           where: { id: user.id },
           data: {
-            cambioPlan: { packageId, plan: null, ciclo: billingCycle === 'annual' ? 'anual' : 'mensual', fecha: new Date().toISOString(), firmado: true },
+            cambioPlan: { packageId, plan: null, ciclo: billingCycle === 'annual' ? 'anual' : 'mensual', fecha: new Date().toISOString(), firmado: true, ...(descuento > 0 ? { descuentoPrimerMes: Math.round(descuento) } : {}) },
             ...consentLocalData(),
+            ...(disponible ? { descuentoPrimerMes: descuento > 0 ? Math.round(descuento) : null } : {}),
           },
         }).catch(() => {})
         return res.json({ success: true, message: upgradeData.message })

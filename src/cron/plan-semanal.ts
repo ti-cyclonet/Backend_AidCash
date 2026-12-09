@@ -8,7 +8,7 @@
  */
 import cron from 'node-cron'
 import { cerrarSemanasVencidas } from '../lib/plan-semanal.js'
-import { avisarFinDePrueba } from '../lib/prueba-plus.js'
+import { avisarFinDePrueba } from '../lib/prueba-basico.js'
 
 export function initPlanSemanalCron() {
   cron.schedule('30 8 * * *', async () => {
