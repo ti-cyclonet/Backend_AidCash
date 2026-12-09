@@ -59,6 +59,8 @@ async function main() {
     console.error('ERROR', e)
     results.push(false)
   } finally {
+    // Sin Authoriza local los avisos quedan pendientes de registrar allá
+    await prisma.sincroTienda.deleteMany({ where: { userId: u.id } }).catch(() => {})
     await prisma.user.delete({ where: { id: u.id } }).catch(() => {})
     await prisma.$disconnect()
     server.close()

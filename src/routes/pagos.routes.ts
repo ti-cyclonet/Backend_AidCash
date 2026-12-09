@@ -4,6 +4,7 @@ import { prisma } from '../config/database.js'
 import { acreditarPaquete, paqueteDeProducto, revertirPaquete } from '../lib/economia.js'
 import { olvidarPlan } from '../lib/planes.js'
 import { premiarReferidoPorPago } from '../lib/invitaciones.js'
+import { registrarCompraTienda, type EventoRC } from '../lib/compras-tienda.js'
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -20,6 +21,10 @@ import { premiarReferidoPorPago } from '../lib/invitaciones.js'
  * kiri_basico_mensual / kiri_plus_mensual / kiri_pro_mensual (suscripciones).
  * El precio del primer mes (2.900 / 7.900 / 12.900) es la oferta de bienvenida
  * de cada suscripción en App Store Connect y Google Play Console.
+ *
+ * Cada cobro, reembolso, cancelación o vencimiento también se registra en
+ * Authoriza (lib/compras-tienda.ts) para llevar allá el control de lo que paga
+ * cada cliente; si Authoriza no responde, queda pendiente y se reintenta.
  */
 const router = Router()
 
@@ -30,11 +35,6 @@ function autorizado(req: Request) {
   if (secreto.length < 16) return false
   const a = Buffer.from(String(req.headers.authorization || '')), b = Buffer.from(`Bearer ${secreto}`)
   return a.length === b.length && timingSafeEqual(a, b)
-}
-
-interface EventoRC {
-  type?: string; app_user_id?: string; aliases?: string[]; product_id?: string; new_product_id?: string
-  transaction_id?: string; expiration_at_ms?: number | null; cancel_reason?: string; environment?: string; store?: string
 }
 
 router.post('/revenuecat', async (req: Request, res: Response): Promise<void> => {
@@ -59,6 +59,7 @@ router.post('/revenuecat', async (req: Request, res: Response): Promise<void> =>
         await revertirPaquete(userId, ev.transaction_id)
         console.info(`[Pagos] reembolso de ${ev.product_id} a ${userId}`)
       }
+      await registrarCompraTienda(userId, ev)
       res.json({ ok: true }); return
     }
 
@@ -77,6 +78,7 @@ router.post('/revenuecat', async (req: Request, res: Response): Promise<void> =>
       }
       olvidarPlan(userId)
       console.info(`[Pagos] ${ev.type} ${producto} (${tier}) para ${userId}`)
+      await registrarCompraTienda(userId, ev)
     }
     res.json({ ok: true })
   } catch (error) {

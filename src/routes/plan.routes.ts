@@ -13,7 +13,8 @@ import { avisar } from '../lib/push.js'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { registrarEvento } from '../lib/plan-eventos.js'
-import { facturasDeUsuario, factonetBase } from '../lib/facturas-kiri.js'
+import { cuentaAuthoriza, facturasDeTenant, factonetBase } from '../lib/facturas-kiri.js'
+import { pagosTiendaDeTenant } from '../lib/compras-tienda.js'
 
 const router = Router()
 
@@ -142,6 +143,17 @@ router.get('/available', authMiddleware, async (_req: Request, res: Response) =>
  * in Authoriza. This triggers contract generation, adminInvoices role assignment,
  * and marks the user as Firmante (authorized signer).
  */
+/**
+ * ¿Paga su plan con la tienda del celular (App Store / Google Play) y sigue
+ * vigente? Entonces no se le deja contratar otro por la web: pagaría dos veces.
+ * Lo cambia o lo cancela desde la tienda.
+ */
+async function pagaConTienda(where: { id: string } | { correo: string }): Promise<boolean> {
+  const u = await prisma.user.findUnique({ where: where as any, select: { planTienda: true, planTiendaHasta: true } })
+  return !!u?.planTienda && !!u.planTiendaHasta && u.planTiendaHasta > new Date()
+}
+const MSG_PAGA_CON_TIENDA = 'Tu plan se paga con la tienda de tu celular (App Store o Google Play). Para cambiarlo o cancelarlo, hazlo desde la app de Kiri en tu celular o en los ajustes de suscripciones de tu tienda.'
+
 router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
   try {
     const userEmail = (req as any).user?.correo
@@ -162,6 +174,9 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
         success: false,
         error: 'No se pudo identificar tu cuenta. Intenta iniciar sesión de nuevo.',
       })
+    }
+    if (await pagaConTienda({ id: (req as any).user.userId })) {
+      return res.status(409).json({ success: false, code: 'PAGA_CON_TIENDA', error: MSG_PAGA_CON_TIENDA })
     }
 
     // Precio de bienvenida: la primera vez que se suscribe, el primer mes vale
@@ -285,6 +300,10 @@ router.post('/upgrade-from-landing', async (req: Request, res: Response) => {
       : await bcrypt.compare(password, user.passwordHash).catch(() => false)
     if (!isValid) {
       return res.status(401).json({ success: false, error: 'Contraseña incorrecta.' })
+    }
+
+    if (await pagaConTienda({ id: user.id })) {
+      return res.status(409).json({ success: false, code: 'PAGA_CON_TIENDA', error: MSG_PAGA_CON_TIENDA })
     }
 
     // 2. Register user in Authoriza (self-register with same email/password)
@@ -595,16 +614,22 @@ router.get('/factonet', authMiddleware, async (req: Request, res: Response) => {
 
 /**
  * GET /api/plan/facturas
- * Las facturas del plan de Kiri (Authoriza) para verlas con el diseño de Kiri
- * en Mi plan; el detalle completo, el contrato y el pago siguen en FactoNet.
+ * Lo que ha pagado por su plan de Kiri, desde Authoriza:
+ *  - facturas: las del plan pagado por la web (se pagan en FactoNet)
+ *  - pagosTienda: lo pagado con App Store o Google Play (factura Apple o Google)
  * disponible=false: Authoriza no respondió (la app lo dice y no inventa nada).
  */
 router.get('/facturas', authMiddleware, async (req: Request, res: Response) => {
-  const facturas = await facturasDeUsuario((req as any).user.userId)
+  const urlFactonet = `${factonetBase()}/login`
+  const cuenta = await cuentaAuthoriza((req as any).user.userId)
+  if (!cuenta) return res.json({ disponible: false, facturas: [], pagosTienda: [], urlFactonet })
+  if (!cuenta.tenantId) return res.json({ disponible: true, facturas: [], pagosTienda: [], urlFactonet })
+  const [facturas, pagosTienda] = await Promise.all([facturasDeTenant(cuenta.tenantId), pagosTiendaDeTenant(cuenta.tenantId)])
   return res.json({
-    disponible: facturas !== null,
+    disponible: facturas !== null && pagosTienda !== null,
     facturas: facturas ?? [],
-    urlFactonet: `${factonetBase()}/login`,
+    pagosTienda: pagosTienda ?? [],
+    urlFactonet,
   })
 })
 

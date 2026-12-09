@@ -700,4 +700,5 @@ export const EN: Record<string, string> = {
   "{0}Ya es tuyo: póntelo en la tienda del jardín, en Árboles. Registra tus primeros movimientos y los dos ganan más mensajes con Kiri Coach.": "{0}It's yours: put it on in the garden shop, under Trees. Record your first transactions and you both get more Kiri Coach messages.",
   "Por llegar con el enlace de {0}. ": "For joining with {0}'s link. ",
   "{0} días gratis de Kiri y el árbol Cerezo de regalo": "{0} free days of Kiri and the Cherry Blossom tree as a gift",
+  "Tu plan se paga con la tienda de tu celular (App Store o Google Play). Para cambiarlo o cancelarlo, hazlo desde la app de Kiri en tu celular o en los ajustes de suscripciones de tu tienda.": "Your plan is paid through your phone's store (App Store or Google Play). To change or cancel it, use the Kiri app on your phone or your store's subscription settings.",
 }

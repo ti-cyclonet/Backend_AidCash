@@ -1353,3 +1353,18 @@ model ResumenCoach {
   @@unique([userId, semana])
   @@map("resumenes_coach")
 }
+
+// Avisos de compras con la tienda (App Store / Google Play) que no se pudieron
+// registrar en Authoriza (estaba caído): se reintentan cada hora hasta que
+// entren. Ver lib/compras-tienda.ts.
+model SincroTienda {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  evento      Json
+  intentos    Int      @default(0)
+  ultimoError String?  @map("ultimo_error")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("sincro_tienda")
+}

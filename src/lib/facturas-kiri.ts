@@ -123,19 +123,30 @@ export function mapearFactura(f: any): FacturaKiri {
   }
 }
 
-/** null = Authoriza no respondió */
-export async function facturasDeUsuario(userId: string, limite = 24): Promise<FacturaKiri[] | null> {
+/**
+ * Id de la cuenta en Authoriza (tenant) de un usuario de Kiri, por su correo.
+ * null = Authoriza no respondió; { tenantId: null } = no tiene cuenta allá.
+ */
+export async function cuentaAuthoriza(userId: string): Promise<{ tenantId: string | null; correo: string | null } | null> {
   try {
     const u = await prisma.user.findUnique({ where: { id: userId }, select: { correo: true } })
-    if (!u) return []
+    if (!u) return { tenantId: null, correo: null }
     const check = await fetch(`${env.AUTHORIZA_API_URL}/api/auth/check-email`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: u.correo }),
       signal: AbortSignal.timeout(6000),
     })
     if (!check.ok) return null
     const cd = await check.json() as { exists?: boolean; userId?: string }
-    if (!cd.exists || !cd.userId) return []
-    const r = await fetch(`${env.AUTHORIZA_API_URL}/api/invoices/tenant/${encodeURIComponent(cd.userId)}/application/Kiri?limit=${limite}`, {
+    return { tenantId: cd.exists && cd.userId ? cd.userId : null, correo: u.correo }
+  } catch {
+    return null
+  }
+}
+
+/** Facturas de Kiri de una cuenta de Authoriza. null = Authoriza no respondió */
+export async function facturasDeTenant(tenantId: string, limite = 24): Promise<FacturaKiri[] | null> {
+  try {
+    const r = await fetch(`${env.AUTHORIZA_API_URL}/api/invoices/tenant/${encodeURIComponent(tenantId)}/application/Kiri?limit=${limite}`, {
       headers: authorizaInternalHeaders(), signal: AbortSignal.timeout(8000),
     })
     if (!r.ok) return null
