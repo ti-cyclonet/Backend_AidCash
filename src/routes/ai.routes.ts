@@ -91,7 +91,7 @@ const limiteIA = rateLimit({
   message: { error: 'Estás usando mucho a Kiri Coach. Espera unos minutos e intenta de nuevo.', codigo: 'limite' },
 })
 
-const RUTAS = ['/jardin', '/gestion', '/gestion?tab=presupuesto', '/gestion?tab=proyecciones', '/obligaciones', '/balance', '/ahorro', '/social', '/misiones', '/perfil']
+const RUTAS = ['/jardin', '/gestion', '/gestion?tab=presupuesto', '/obligaciones', '/balance', '/ahorro', '/social', '/misiones', '/perfil']
 
 function responderError(res: Response, error: unknown, donde: string) {
   if (error instanceof IAError) {
@@ -174,7 +174,7 @@ CÓMO RESPONDER:
 - Si pide registrar, crear, pagar, ahorrar o prestar algo: propón las "acciones" y di algo como
   "Te dejé listo el registro abajo: revísalo y confírmalo". NUNCA digas que ya quedó guardado.
   Si falta un dato imprescindible (ej. la cuota de una deuda), pregúntalo en la respuesta.
-- "ir": sugiere la pantalla adecuada cuando ayude (ej. al explicar Proyecciones → /gestion?tab=proyecciones).
+- "ir": sugiere la pantalla adecuada cuando ayude (ej. al explicar el presupuesto → /gestion?tab=presupuesto).
 - Cierra, cuando tenga sentido, con una pregunta que invite a actuar.
 
 ${REGLAS_ACCIONES}

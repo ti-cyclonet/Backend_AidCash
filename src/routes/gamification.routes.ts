@@ -6,7 +6,7 @@ import { validate } from '../middleware/validate.js'
 import { resolverPlan } from '../lib/planes.js'
 import { respuestaFuncion } from '../middleware/limit-enforcement.js'
 import { estadoJardin, cosecharFruto, sacudirArbol, regarArbol, premioToques } from '../lib/jardin-juego.js'
-import { estadoTienda, comprar, comprarCofre, regalarCofre, esTipoCofre, equipar, abrirCofre, EconomiaError, TIPOS } from '../lib/economia.js'
+import { estadoTienda, comprar, comprarCofre, regalarCofre, esTipoCofre, equipar, abrirCofre, cofresRegaladosPendientes, EconomiaError, TIPOS } from '../lib/economia.js'
 
 const router = Router()
 router.use(authMiddleware)
@@ -272,6 +272,15 @@ router.post('/jardin/tienda/equipar', validate(articuloSchema), async (req: Requ
     res.json({ equipado })
   } catch (error) {
     responderEconomia(res, error, 'equipar', 'No se pudo equipar')
+  }
+})
+
+/** Cofres regalados que aún no abre (para mostrarlos con su animación al entrar a la app). */
+router.get('/jardin/cofres/regalados', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ cofres: await cofresRegaladosPendientes(req.user!.userId) })
+  } catch (error) {
+    responderEconomia(res, error, 'cofre', 'No se pudieron consultar los cofres')
   }
 })
 

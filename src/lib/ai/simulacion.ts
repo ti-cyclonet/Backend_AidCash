@@ -7,7 +7,7 @@
  * chat y los simuladores nunca dicen números distintos.
  */
 
-export const TIPOS_SIMULACION = ['ahorro_futuro', 'ahorro_meta', 'compra_cuotas'] as const
+export const TIPOS_SIMULACION = ['ahorro_futuro', 'ahorro_meta', 'compra_cuotas', 'proyeccion'] as const
 export type TipoSimulacion = typeof TIPOS_SIMULACION[number]
 
 export interface Simulacion {
@@ -25,24 +25,27 @@ export interface Simulacion {
   inicial: number | null
   /** Rendimiento efectivo anual en % (0 si no lo dice) */
   tasaAnual: number | null
+  /** proyeccion: si quiere ver qué pasa recortando la mitad de los gastos hormiga */
+  recortarHormiga: boolean | null
 }
 
 export const ESQUEMA_SIMULACION = {
   type: 'OBJECT',
   nullable: true,
-  description: 'Escenario para simular si el usuario pregunta "¿qué pasa si…?" de ahorro o de comprar a cuotas. null si no.',
+  description: 'Escenario para simular si el usuario pregunta "¿qué pasa si…?" de ahorro, de comprar a cuotas o por su futuro (cuándo sale de deudas, cuánto tendrá en N meses). null si no.',
   properties: {
     tipo: { type: 'STRING', enum: [...TIPOS_SIMULACION] },
     nombre: { type: 'STRING', nullable: true, description: 'Qué quiere comprar o para qué ahorra, sin el precio (ej. "Celular", "Viaje", "Moto")' },
     monto: { type: 'NUMBER', nullable: true, description: 'OBLIGATORIO en ahorro_meta y compra_cuotas: el precio en pesos, entero ("4 millones" = 4000000)' },
-    aporte: { type: 'NUMBER', nullable: true, description: 'OBLIGATORIO en ahorro_futuro: cuánto ahorraría cada quincena o mes (en su frecuencia de cobro), en pesos' },
-    meses: { type: 'INTEGER', nullable: true, description: 'ahorro_futuro: durante cuántos meses (1 año = 12)' },
+    aporte: { type: 'NUMBER', nullable: true, description: 'OBLIGATORIO en ahorro_futuro: cuánto ahorraría cada quincena o mes (en su frecuencia de cobro), en pesos. En proyeccion: el aporte extra AL MES que pondría (null = el que sugiere Kiri)' },
+    meses: { type: 'INTEGER', nullable: true, description: 'ahorro_futuro: durante cuántos meses (1 año = 12). proyeccion: horizonte en meses (3 a 24; null = 12)' },
     fecha: { type: 'STRING', nullable: true, description: 'ahorro_meta: fecha objetivo YYYY-MM-DD, futura ("para diciembre" = el 31 del próximo diciembre)' },
     inicial: { type: 'NUMBER', nullable: true, description: 'Lo que ya tiene ahorrado para esto, si lo dice' },
     tasaAnual: { type: 'NUMBER', nullable: true, description: 'Rendimiento efectivo anual en % si lo menciona (CDT, cuenta)' },
+    recortarHormiga: { type: 'BOOLEAN', nullable: true, description: 'proyeccion: true si quiere ver qué pasa recortando sus gastos hormiga' },
   },
   // Todos presentes (null si no aplica): con solo "tipo" el modelo omitía el precio y la fecha
-  required: ['tipo', 'nombre', 'monto', 'aporte', 'meses', 'fecha', 'inicial', 'tasaAnual'],
+  required: ['tipo', 'nombre', 'monto', 'aporte', 'meses', 'fecha', 'inicial', 'tasaAnual', 'recortarHormiga'],
 } as const
 
 export const REGLAS_SIMULACION = `
@@ -54,6 +57,13 @@ CÓMO SIMULAR ESCENARIOS (campo "simulacion"):
   meses), inicial si ya tiene algo guardado para eso.
 - compra_cuotas: "¿qué pasa si me compro X a cuotas / a crédito?", "¿me alcanza para una moto
   de 8 millones?" → nombre, monto. Es el Simulador de Escenarios de Obligaciones.
+- proyeccion: su futuro con sus datos reales: "¿cuándo quedo libre de deudas?", "¿cuánto voy a
+  tener en un año?", "¿qué pasa si le meto 200 mil más al mes a las deudas?", "¿cómo voy a estar
+  en 6 meses?", "proyéctame", "¿cuánto me ahorro en intereses?" → aporte (extra AL MES si lo dice;
+  si no, null y Kiri usa el que sugiere), meses (horizonte; null = 12; máximo 24),
+  recortarHormiga (true si habla de recortar gastos hormiga o pequeños). Kiri compara "siguiendo
+  igual" con "su plan" (el aporte extra va a la deuda más cara o a la más pequeña y, sin deudas,
+  a ahorro). No le pidas datos: Kiri ya tiene sus ingresos, deudas, gastos y ahorros.
 - Las cifras del escenario las calcula Kiri y aparecen en una tarjeta debajo de tu respuesta:
   NO calcules tú cuotas, totales ni fechas. En "respuesta" di en 1-2 frases qué simulaste y qué
   supusiste (ej. "Simulé ahorrar $200.000 por quincena durante un año; mira la tarjeta."), y si
@@ -90,7 +100,9 @@ export function normalizarSimulacion(raw: unknown, hoy = new Date()): Simulacion
     fecha,
     inicial: num(s.inicial) ? Math.min(Math.round(num(s.inicial)!), 5_000_000_000) : null,
     tasaAnual: tasa ? Math.min(tasa, 50) : null,
+    recortarHormiga: typeof s.recortarHormiga === 'boolean' ? s.recortarHormiga : null,
   }
+  if (tipo === 'proyeccion' && out.meses) out.meses = Math.max(3, Math.min(24, out.meses))
   // Sin lo mínimo no hay escenario (la IA debió preguntar)
   if (tipo === 'ahorro_futuro' && !out.aporte) return null
   if ((tipo === 'ahorro_meta' || tipo === 'compra_cuotas') && !out.monto) return null

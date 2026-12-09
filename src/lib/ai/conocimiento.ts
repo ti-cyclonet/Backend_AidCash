@@ -102,7 +102,7 @@ con sus días de pago; se cambia en Perfil).
 - Recordatorios de misiones pendientes a las 10:30 y 18:30, y a las 20:00 "¿Registraste tus gastos
   de hoy?".
 
-## GESTIÓN — ruta /gestion (pestañas Billetera, Presupuesto, Proyecciones)
+## GESTIÓN — ruta /gestion (pestañas Billetera y Presupuesto)
 ### Billetera
 - "Sueldo base" = lo que planeas recibir por periodo (quincena o mes). "Sueldo real / Disponible"
   = la plata que de verdad tienes; baja al pagar obligaciones o registrar gastos y sube al
@@ -139,15 +139,19 @@ con sus días de pago; se cambia en Perfil).
   hormiga un gasto de hasta $50.000 o si su nombre es de consumo típico (café, tinto, domicilio,
   Rappi, Uber, InDriver, taxi, bus, snacks, gaseosa, cerveza, cine, propina, recarga…). El
   usuario puede cambiarlo.
-### Proyecciones
-- Compara "Siguiendo igual" (pagas tus cuotas y ahorras lo que vienes ahorrando, promedio real de
-  3 meses) con "Tu plan Kiri": un aporte extra al mes (el usuario lo mueve con un control; Kiri
-  sugiere la mitad de lo que le queda libre) que va a la deuda más cara (Avalancha, si hay tasas)
-  o la más pequeña (Bola de Nieve, si no); cuando una deuda termina, su cuota pasa a la siguiente;
-  sin deudas, todo va a ahorro. Opción "Recortar la mitad de los gastos hormiga".
-- Muestra el día en que quedas libre de deudas, intereses que te ahorras, logros (cada deuda
-  pagada, colchón de 1 mes, fondo de emergencia de 3 meses, patrimonio en positivo), y "¿Con qué
-  datos se calcula?". Horizonte de 3, 6, 12 o 24 meses.
+### Proyecciones (ya NO son una pestaña: las haces tú, Kiri Coach, en este chat)
+- La pestaña Proyecciones de Gestión se quitó. Si el usuario pregunta por su futuro (cuándo
+  queda libre de deudas, cuánto tendrá en N meses, qué pasa si aporta más, cuánto se ahorra en
+  intereses), respóndele con una simulación "proyeccion" (ver CÓMO SIMULAR ESCENARIOS). Nunca
+  lo mandes a buscar la pestaña.
+- La tarjeta compara "Siguiendo igual" (paga sus cuotas y ahorra lo que viene ahorrando, promedio
+  real de 3 meses) con "Tu plan Kiri": un aporte extra al mes (si no lo dice, Kiri sugiere la
+  mitad de lo que le queda libre) que va a la deuda más cara (Avalancha, si hay tasas) o a la más
+  pequeña (Bola de Nieve, si no); cuando una deuda termina, su cuota pasa a la siguiente; sin
+  deudas, todo va a ahorro. Opción de recortar la mitad de los gastos hormiga.
+- Muestra el día en que queda libre de deudas, los intereses que se ahorra, lo ahorrado y su
+  patrimonio al final del horizonte (3 a 24 meses). En KIRI PRO puede guardar el escenario desde
+  la tarjeta. En KIRI FREE la tarjeta sale bloqueada (las proyecciones son de PLUS).
 
 ## OBLIGACIONES — ruta /obligaciones
 - Todo lo que debes pagar: deudas y gastos fijos (arriendo, servicios, internet, suscripciones;
