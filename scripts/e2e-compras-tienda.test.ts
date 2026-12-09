@@ -36,7 +36,7 @@ process.env.REVENUECAT_WEBHOOK_SECRET = 'clave-de-prueba-revenuecat-123'
       }
       if (url.startsWith(`/api/store-purchases/tenant/${TENANT}`)) {
         const filas = recibidos.filter(r => ['INITIAL_PURCHASE', 'RENEWAL', 'NON_RENEWING_PURCHASE'].includes(r.event.type)).map((r, i) => ({
-          id: `p${i}`, store: r.event.store, environment: r.event.environment, productId: r.event.productId, kind: r.event.kind,
+          id: `p${i}`, kind: r.event.kind, store: r.event.store, environment: r.event.environment, productId: r.event.productId, kind: r.event.kind,
           description: r.event.description, eventType: r.event.type, periodType: r.event.periodType, price: r.event.price != null ? String(r.event.price) : null,
           currency: r.event.currency, purchasedAt: r.event.purchasedAt, expiresAt: r.event.expiresAt, status: 'paid', renewal: r.event.kind === 'subscription' ? 'active' : null,
         }))
@@ -73,9 +73,9 @@ process.env.REVENUECAT_WEBHOOK_SECRET = 'clave-de-prueba-revenuecat-123'
     const r0 = recibidos[0]
     check('Authoriza la recibe con la cuenta, el precio en pesos y el plan', r0?.tenantId === TENANT && r0?.application === 'Kiri' && r0?.event.price === 7900 && r0?.event.priceUsd === 1.95 && r0?.event.description === 'KIRI PLUS' && r0?.event.kind === 'subscription' && r0?.event.periodType === 'INTRO', r0?.event)
     await evento({ type: 'NON_RENEWING_PURCHASE', product_id: 'kiri_monedas_600', transaction_id: 'tx-m1', price_in_purchased_currency: 4900, purchased_at_ms: ahora })
-    check('Las monedas también se registran (consumible)', recibidos[1]?.event.kind === 'consumable' && recibidos[1]?.event.description === '600 monedas', recibidos[1]?.event)
+    check('Las monedas no se mandan a Authoriza (ya no se venden con dinero)', recibidos.length === 1)
     await evento({ type: 'BILLING_ISSUE', product_id: 'kiri_plus_mensual', transaction_id: 'tx-1' })
-    check('Eventos sin interés para Authoriza no se mandan', recibidos.length === 2)
+    check('Eventos sin interés para Authoriza no se mandan', recibidos.length === 1)
 
     // Authoriza caído: el cobro igual activa el plan en Kiri y queda pendiente
     caido = true
@@ -91,8 +91,8 @@ process.env.REVENUECAT_WEBHOOK_SECRET = 'clave-de-prueba-revenuecat-123'
     const fr = await fetch(`${base}/api/plan/facturas`, { headers: { Authorization: `Bearer ${token}` } })
     const fd = await fr.json() as { disponible: boolean; pagosTienda: any[]; facturas: any[] }
     const ultimo = fd.pagosTienda?.[0]
-    check('Tus facturas trae los pagos de la tienda', fr.status === 200 && fd.disponible && fd.pagosTienda.length === 3 && ultimo?.tienda === 'app_store' && ultimo?.evento === 'renovacion' && ultimo?.valor === 14900, { n: fd.pagosTienda?.length, ultimo })
-    check('El de bienvenida y el de monedas se distinguen', fd.pagosTienda.some(p => p.precioBienvenida && p.tipo === 'suscripcion') && fd.pagosTienda.some(p => p.tipo === 'monedas'))
+    check('Tus facturas trae los pagos de la tienda', fr.status === 200 && fd.disponible && fd.pagosTienda.length === 2 && ultimo?.tienda === 'app_store' && ultimo?.evento === 'renovacion' && ultimo?.valor === 14900, { n: fd.pagosTienda?.length, ultimo })
+    check('El pago con precio de bienvenida se distingue', fd.pagosTienda.some(p => p.precioBienvenida) && fd.pagosTienda.some(p => !p.precioBienvenida))
 
     // Paga con la tienda: no puede contratar otro plan por la web
     const up = await fetch(`${base}/api/plan/upgrade`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ packageId: 'pkg-pro', packageName: 'KIRI PRO', acceptTerms: true, acceptHabeasData: true }) })

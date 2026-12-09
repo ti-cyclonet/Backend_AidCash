@@ -1,11 +1,14 @@
 /**
  * Compras con la tienda del celular (App Store / Google Play) en Authoriza.
  *
- * El webhook de RevenueCat (routes/pagos.routes.ts) activa el plan o abona las
- * monedas en Kiri y, además, le manda cada aviso a Authoriza para que allá
+ * El webhook de RevenueCat (routes/pagos.routes.ts) activa el plan en Kiri y,
+ * además, le manda cada aviso de la suscripción a Authoriza para que allá
  * quede el control de lo que paga cada cliente sin importar dónde lo pagó
  * (POST /api/store-purchases/events). Esas compras NO son facturas de CycloNet:
  * Apple o Google venden, facturan y le pagan a CycloNet su parte.
+ *
+ * Solo van los planes: las monedas ya no se venden con dinero (se ganan en el
+ * jardín), así que un aviso de un paquete de monedas no se manda.
  *
  * Si Authoriza no responde, el aviso queda en SincroTienda y se reintenta cada
  * hora (cron/plan-semanal.ts); nunca se pierde ni se registra dos veces
@@ -37,14 +40,13 @@ const EVENTOS = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'NON_RENEWING_PURCHASE',
 /** El aviso de RevenueCat como lo espera Authoriza */
 export function eventoParaAuthoriza(ev: EventoRC) {
   const productId = ev.product_id ?? null
-  const paquete = productId ? paqueteDeProducto(productId) : null
   return {
     type: String(ev.type ?? '').toUpperCase(),
     store: ev.store ?? null,
     environment: ev.environment ?? null,
     productId,
-    kind: paquete ? 'consumable' as const : 'subscription' as const,
-    description: paquete ? `${paquete.monedas.toLocaleString('es-CO')} monedas` : productId ? PLANES[productId] ?? productId : null,
+    kind: 'subscription' as const,
+    description: productId ? PLANES[productId] ?? productId : null,
     periodType: ev.period_type ?? null,
     transactionId: ev.transaction_id ?? null,
     originalTransactionId: ev.original_transaction_id ?? null,
@@ -87,6 +89,8 @@ async function enviar(userId: string, evento: EventoAuthoriza): Promise<true | s
 /** Registra en Authoriza un aviso de la tienda; si no se puede, queda pendiente. Nunca lanza. */
 export async function registrarCompraTienda(userId: string, ev: EventoRC): Promise<'registrada' | 'pendiente' | 'omitida'> {
   if (!ev.type || !EVENTOS.has(ev.type)) return 'omitida'
+  // Monedas: ya no se venden con dinero; si llegara un aviso viejo, no es de Authoriza
+  if (ev.product_id && paqueteDeProducto(ev.product_id)) return 'omitida'
   const evento = eventoParaAuthoriza(ev)
   const r = await enviar(userId, evento)
   if (r === true) return 'registrada'
@@ -120,7 +124,6 @@ export interface PagoTienda {
   id: string
   tienda: 'app_store' | 'play_store' | 'otra'
   prueba: boolean
-  tipo: 'suscripcion' | 'monedas'
   descripcion: string
   evento: 'compra' | 'renovacion'
   precioBienvenida: boolean
@@ -139,7 +142,6 @@ export function mapearPagoTienda(p: any): PagoTienda {
     id: String(p.id),
     tienda: p.store === 'APP_STORE' ? 'app_store' : p.store === 'PLAY_STORE' ? 'play_store' : 'otra',
     prueba: p.environment !== 'PRODUCTION',
-    tipo: p.kind === 'consumable' ? 'monedas' : 'suscripcion',
     descripcion: p.description || p.productId,
     evento: p.eventType === 'RENEWAL' ? 'renovacion' : 'compra',
     precioBienvenida: p.periodType === 'INTRO',
@@ -160,7 +162,8 @@ export async function pagosTiendaDeTenant(tenantId: string, limite = 24): Promis
     })
     if (!r.ok) return null
     const data = await r.json()
-    return Array.isArray(data) ? data.map(mapearPagoTienda) : []
+    // Solo los planes (las monedas ya no se venden con dinero)
+    return Array.isArray(data) ? data.filter(p => p.kind !== 'consumable').map(mapearPagoTienda) : []
   } catch {
     return null
   }
