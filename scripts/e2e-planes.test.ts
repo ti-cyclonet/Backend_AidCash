@@ -23,7 +23,7 @@ const mock = http.createServer((req, res) => {
   req.on('end', () => {
     const json = (status: number, body: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
     if (req.url?.startsWith('/api/packages/landing')) {
-      return json(200, [{ packageId: 'pkg-free', name: 'KIRI FREE', price: 0 }, { packageId: 'pkg-plus', name: 'KIRI PLUS', price: 14900 }, { packageId: 'pkg-pro', name: 'KIRI PRO', price: 24900 }])
+      return json(200, [{ packageId: 'pkg-basico', name: 'KIRI BÁSICO', price: 4900 }, { packageId: 'pkg-plus', name: 'KIRI PLUS', price: 14900 }, { packageId: 'pkg-pro', name: 'KIRI PRO', price: 24900 }])
     }
     if (req.url === '/api/auth/upgrade-plan') {
       upgrades.push({ body: JSON.parse(data || '{}'), conClave: req.headers['x-internal-key'] === CLAVE })
@@ -92,13 +92,13 @@ async function main() {
 
     // ── Plan efectivo de cada uno ──
     const pf = await call(F, 'GET', '/plan')
-    check('Felipe sin contrato → KIRI FREE (gratis)', pf.tier === 'FREE' && pf.fuente === 'gratis' && pf.limits.nCategorias.maxValue === 3, { tier: pf.tier, fuente: pf.fuente })
+    check('Felipe sin contrato → prueba de KIRI BÁSICO (30 días)', pf.tier === 'FREE' && pf.acceso === 'prueba' && pf.planName === 'KIRI BÁSICO' && pf.limits.nCategorias.maxValue === 5 && pf.pruebaBasico?.diasRestantes === 30, { tier: pf.tier, acceso: pf.acceso, prueba: pf.pruebaBasico })
     const pt = await call(T, 'GET', '/plan')
     check('Tania con días de PLUS ganados por invitar → KIRI PLUS con fecha de fin', pt.tier === 'PLUS' && pt.fuente === 'prueba' && !!pt.pruebaHasta)
     const pp = await call(P, 'GET', '/plan')
     check('Paula con contrato KIRI PRO → PRO', pp.tier === 'PRO' && pp.fuente === 'contrato' && pp.features.householdBudget === true)
     const pm = await call(M, 'GET', '/plan')
-    check('Mario, pareja de Paula (PRO) → sigue en KIRI FREE (ya no hay PLUS gratis por la pareja)', pm.tier === 'FREE' && pm.fuente === 'gratis', { tier: pm.tier, fuente: pm.fuente })
+    check('Mario, pareja de Paula (PRO) → sigue en KIRI BÁSICO (no hay PLUS gratis por la pareja)', pm.tier === 'FREE' && pm.fuente === 'gratis', { tier: pm.tier, fuente: pm.fuente })
     const px = await call(X, 'GET', '/plan')
     check('Authoriza caído → "sin conexión" (no se bloquea a nadie)', px.fuente === 'sin_conexion')
     await new Promise(r => setTimeout(r, 300))
@@ -106,12 +106,12 @@ async function main() {
 
     // ── Límites de cantidad (403 LIMITE con "mejora") ──
     let ultima: Record<string, any> = {}
-    for (let i = 1; i <= 4; i++) ultima = await call(F, 'POST', '/budget-categories', { nombre: `Cat ${i}` })
-    check('FREE: la 4.ª categoría → 403 LIMITE', ultima.status === 403 && ultima.codigo === 'LIMITE' && ultima.maxValue === 3, ultima.message)
-    check('…con el mensaje y la mejora a PLUS (20)', ultima.mejora?.plan === 'KIRI PLUS' && ultima.mejora?.maxValue === 20 && /3 categorías/.test(ultima.message))
-    check('…y solo quedaron 3', (await prisma.budgetCategory.count({ where: { userId: F.id } })) === 3)
+    for (let i = 1; i <= 6; i++) ultima = await call(F, 'POST', '/budget-categories', { nombre: `Cat ${i}` })
+    check('Básico: la 6.ª categoría → 403 LIMITE', ultima.status === 403 && ultima.codigo === 'LIMITE' && ultima.maxValue === 5, ultima.message)
+    check('…con el mensaje y la mejora a PLUS (20)', ultima.mejora?.plan === 'KIRI PLUS' && ultima.mejora?.maxValue === 20 && /5 categorías/.test(ultima.message))
+    check('…y solo quedaron 5', (await prisma.budgetCategory.count({ where: { userId: F.id } })) === 5)
     for (let i = 1; i <= 4; i++) ultima = await call(F, 'POST', '/savings-pockets', { nombre: `Bolsillo ${i}` })
-    check('FREE: el 4.º bolsillo → 403', ultima.status === 403 && ultima.variableName === 'nBolsillos')
+    check('Básico: el 4.º bolsillo → 403', ultima.status === 403 && ultima.variableName === 'nBolsillos')
     for (let i = 1; i <= 4; i++) ultima = await call(F, 'POST', '/external-loans', { persona: `Amigo ${i}`, monto: 1000, salioDeBilletera: false })
     check('FREE: el 4.º "Me deben" → 403', ultima.status === 403 && ultima.variableName === 'nMeDeben')
     for (let i = 1; i <= 6; i++) ultima = await call(T, 'POST', '/budget-categories', { nombre: `Cat ${i}` })
@@ -153,10 +153,10 @@ async function main() {
 
     // ── Cuotas mensuales de IA ──
     const usoF = await call(F, 'GET', '/ai/uso')
-    check('FREE: 5 mensajes, 5 dictados y 3 escaneos al mes', usoF.coach?.limite === 5 && usoF.dictado?.limite === 5 && usoF.escaneo?.limite === 3 && usoF.coach.restantes === 5)
-    await prisma.aiUso.create({ data: { userId: F.id, periodo: periodoIA(), tipo: 'coach', cantidad: 5 } })
+    check('Básico: 30 mensajes, 20 dictados y 10 escaneos al mes', usoF.coach?.limite === 30 && usoF.dictado?.limite === 20 && usoF.escaneo?.limite === 10 && usoF.coach.restantes === 30, usoF.coach)
+    await prisma.aiUso.create({ data: { userId: F.id, periodo: periodoIA(), tipo: 'coach', cantidad: 30 } })
     const c429 = await call(F, 'POST', '/ai/coach', { mensaje: '¿cómo voy?' })
-    check('Mensaje 6 del mes → 429 CUOTA_IA con la mejora a PLUS (150)', c429.status === 429 && c429.codigo === 'CUOTA_IA' && c429.mejora?.maxValue === 150, c429.error)
+    check('Mensaje 31 del mes → 429 CUOTA_IA con la mejora a PLUS (150)', c429.status === 429 && c429.codigo === 'CUOTA_IA' && c429.mejora?.maxValue === 150, c429.error)
     const usoP = await call(P, 'GET', '/ai/uso')
     check('PRO: 500 mensajes, 300 dictados, 100 escaneos', usoP.coach?.limite === 500 && usoP.dictado?.limite === 300 && usoP.escaneo?.limite === 100)
 
@@ -165,7 +165,7 @@ async function main() {
     const desde = hace.toISOString().slice(0, 10)
     const hasta = new Date().toISOString().slice(0, 10)
     const balF = await call(F, 'GET', `/reports/balance?timeframe=custom&from=${desde}&to=${hasta}`)
-    check('FREE: pedir un año de historial → solo el mes actual y se avisa', balF.historialLimitado?.meses === 1 && balF.historialLimitado?.mejora?.plan === 'KIRI PLUS' && new Date(balF.from) > hace, balF.historialLimitado)
+    check('Básico: pedir un año de historial → solo 3 meses y se avisa', balF.historialLimitado?.meses === 3 && balF.historialLimitado?.mejora?.plan === 'KIRI PLUS' && new Date(balF.from) > hace, balF.historialLimitado)
     const balP = await call(P, 'GET', `/reports/balance?timeframe=custom&from=${desde}&to=${hasta}`)
     check('PRO: historial completo, sin recorte', balP.status === 200 && !balP.historialLimitado)
 
@@ -173,59 +173,61 @@ async function main() {
     const uso = await call(F, 'GET', '/usage-status')
     const cats = uso.variables?.find((v: any) => v.variableName === 'nCategorias')
     const ia = uso.variables?.find((v: any) => v.variableName === 'iaMensajesMes')
-    check('Tu uso este mes: 3/3 categorías y 5/5 mensajes', cats?.currentCount === 3 && cats?.maxValue === 3 && cats?.usagePercentage === 100 && ia?.currentCount === 5, { cats, ia })
+    check('Tu uso este mes: 5/5 categorías y 30/30 mensajes', cats?.currentCount === 5 && cats?.maxValue === 5 && cats?.usagePercentage === 100 && ia?.currentCount === 30, { cats, ia })
 
-    // ── Invitar amigos: el amigo tiene 30 días de PLUS y descuento; quien invita gana 1 mes cuando el amigo paga ──
+    // ── Invitar amigos: el amigo prueba 30 días y recibe el árbol Cerezo; quien invita gana cuando el amigo usa Kiri o paga ──
     // (el detalle del programa — activación, bono de IA, niveles, meses en factura — está en e2e-referidos.test.ts)
-    const diasDe = async (u: { id: string }) => { const x = await prisma.user.findUnique({ where: { id: u.id }, select: { pruebaPlusHasta: true } }); return x?.pruebaPlusHasta ? (x.pruebaPlusHasta.getTime() - Date.now()) / 86400000 : 0 }
+    const diasDe = async (u: { id: string }, campo: 'pruebaBasicoHasta' | 'pruebaPlusHasta' = 'pruebaBasicoHasta') => { const x = await prisma.user.findUnique({ where: { id: u.id }, select: { pruebaBasicoHasta: true, pruebaPlusHasta: true } }); const f = x?.[campo]; return f ? (f.getTime() - Date.now()) / 86400000 : 0 }
     const pagada = (u: { correo: string }, codigo: string) => fetch(`http://127.0.0.1:${APP_PORT}/api/plan/factura-evento`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-internal-key': CLAVE },
       body: JSON.stringify({ email: u.correo, evento: 'pagada', factura: { codigo, valor: 7450 } }),
     }).then(r => r.json() as Promise<Record<string, any>>)
     const mision = async (u: { id: string }, key: string) => (await prisma.missionProgress.findUnique({ where: { userId_missionKey_periodo: { userId: u.id, missionKey: key, periodo: 'referidos' } } }))?.progress ?? 0
 
+    invalidarPlan(I.id); await resolverPlan(I.id)
+    const dI0 = await diasDe(I)
     const N = await crear('Nico', { invitedById: I.id, isActive: true })
     await prisma.connection.create({ data: { requesterId: I.id, addresseeId: N.id, status: 'ACCEPTED', role: 'FRIEND' } })
     await acreditarReferido(N.id)
-    check('Registrarse con el enlace no le da días a quien invita (gana cuando el amigo usa Kiri o paga)', (await diasDe(I)) === 0)
+    check('Registrarse con el enlace no le da días a quien invita (gana cuando el amigo usa Kiri o paga)', Math.abs((await diasDe(I)) - dI0) < 0.01)
     const dN = await diasDe(N)
-    check('Nico llegó invitado → 30 días de KIRI PLUS gratis', dN > 29.9 && dN <= 30.01, dN.toFixed(2))
+    check('Nico llegó invitado → 30 días de KIRI BÁSICO (ya no PLUS)', dN > 29.9 && dN <= 30.01 && (await diasDe(N, 'pruebaPlusHasta')) === 0, dN.toFixed(2))
     await acreditarReferido(N.id)
     check('…una sola vez (repetir la activación no suma más días)', Math.abs((await diasDe(N)) - dN) < 0.01)
     const planN = await call(N, 'GET', '/plan')
-    check('Nico en prueba → KIRI PLUS prestado con fecha de fin', planN.tier === 'PLUS' && planN.fuente === 'prueba' && !!planN.pruebaHasta, { tier: planN.tier, fuente: planN.fuente })
-    check('Nico llegó invitado → tiene 50% en PLUS y 30% en PRO para su primer mes', planN.descuentoInvitado?.PLUS === 50 && planN.descuentoInvitado?.PRO === 30, planN.descuentoInvitado)
-    check('Felipe (sin invitación) no tiene descuento', (await call(F, 'GET', '/plan')).descuentoInvitado === null)
+    check('Nico en prueba → KIRI BÁSICO con días restantes', planN.tier === 'FREE' && planN.acceso === 'prueba' && planN.pruebaBasico?.diasRestantes === 30, { tier: planN.tier, acceso: planN.acceso })
+    check('Precio de bienvenida para todos: Básico 2.900, PLUS 7.900, PRO 12.900', planN.precioPrimerMes?.FREE === 2900 && planN.precioPrimerMes?.PLUS === 7900 && planN.precioPrimerMes?.PRO === 12900, planN.precioPrimerMes)
+    check('Felipe (sin invitación) también lo tiene', (await call(F, 'GET', '/plan')).precioPrimerMes?.PLUS === 7900)
 
     upgrades.length = 0
     const sinFirma = await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly' })
     check('Sin aceptar Términos y datos no se contrata (es la firma del contrato)', sinFirma.status === 400 && upgrades.length === 0, sinFirma.status)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('Nico se pasa a PLUS mensual → Kiri pide a Authoriza 50% en la primera factura, con la clave interna', upgrades[0]?.body.firstInvoiceDiscountPct === 50 && upgrades[0]?.conClave, upgrades[0])
+    check('PLUS mensual → Kiri pide a Authoriza 46,98% en la primera factura (14.900 → 7.900), con la clave interna', upgrades[0]?.body.firstInvoiceDiscountPct === 46.98 && upgrades[0]?.conClave, upgrades[0]?.body.firstInvoiceDiscountPct)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-pro', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('PRO (aunque el navegador diga "PLUS") → 30%: el plan sale del catálogo de Authoriza', upgrades[1]?.body.firstInvoiceDiscountPct === 30, upgrades[1]?.body)
+    check('PRO (aunque el navegador diga "PLUS") → 48,19% (24.900 → 12.900): el plan sale del catálogo de Authoriza', upgrades[1]?.body.firstInvoiceDiscountPct === 48.19, upgrades[1]?.body.firstInvoiceDiscountPct)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'annual', acceptTerms: true, acceptHabeasData: true })
-    check('Pago anual → sin descuento de invitado', upgrades[2] && upgrades[2].body.firstInvoiceDiscountPct === undefined, upgrades[2]?.body)
+    check('Pago anual → sin precio de bienvenida', upgrades[2] && upgrades[2].body.firstInvoiceDiscountPct === undefined, upgrades[2]?.body)
     check('…y no queda ningún % guardado para su primera factura', (await prisma.user.findUnique({ where: { id: N.id } }))?.descuentoPrimerMes === null)
-    await call(F, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('Felipe (no invitado) → sin descuento', upgrades[3] && upgrades[3].body.firstInvoiceDiscountPct === undefined)
+    await call(F, 'POST', '/plan/upgrade', { packageId: 'pkg-basico', password: 'x', packageName: 'KIRI BÁSICO', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
+    check('Felipe elige KIRI BÁSICO mensual → 40,82% (4.900 → 2.900)', upgrades[3]?.body.firstInvoiceDiscountPct === 40.82, upgrades[3]?.body.firstInvoiceDiscountPct)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('Nico vuelve a elegir PLUS mensual → queda el 50% para su primera factura', (await prisma.user.findUnique({ where: { id: N.id } }))?.descuentoPrimerMes === 50)
-    check('Antes de pagar, Mi plan aún no muestra "tu primer mes tuvo descuento"', (await call(N, 'GET', '/plan')).primerMesInvitado === null)
+    check('Nico vuelve a elegir PLUS mensual → queda el 47% para su primera factura', (await prisma.user.findUnique({ where: { id: N.id } }))?.descuentoPrimerMes === 47)
+    check('Antes de pagar, Mi plan aún no muestra "tu primer mes tuvo precio de bienvenida"', (await call(N, 'GET', '/plan')).primerMesInvitado === null)
 
     const r1 = await pagada(N, 'F-1')
     const d1 = await diasDe(I)
-    check('Nico paga su primera factura → Iris (FREE) gana 1 mes: 30 días de KIRI PLUS', r1.referidoPremiado === true && d1 > 29.9 && d1 <= 30.01, d1.toFixed(2))
+    check('Nico paga su primera factura → Iris (sin pagar) gana 1 mes: +30 días de KIRI BÁSICO', r1.referidoPremiado === true && Math.abs(d1 - dI0 - 30) < 0.05, (d1 - dI0).toFixed(2))
     check('…Nico cuenta como amigo activo y avanza la misión "Tu primer amigo usa Kiri"', (await mision(I, 'referido_1')) === 1)
     check('…y con su primer amigo Iris gana la insignia "Primer brote"', !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: I.id, badgeId: 'ref_primer_brote' } } })))
     const planNPago = await call(N, 'GET', '/plan')
-    check('…y Nico ya no tiene descuento de invitado', planNPago.descuentoInvitado === null)
-    check('…durante ese mes, Mi plan le recuerda que su primer mes tuvo 50%', planNPago.primerMesInvitado?.pct === 50, planNPago.primerMesInvitado)
+    check('…y Nico ya no tiene precio de bienvenida', planNPago.precioPrimerMes === null)
+    check('…durante ese mes, Mi plan le recuerda que su primer mes tuvo 47% menos', planNPago.primerMesInvitado?.pct === 47, planNPago.primerMesInvitado)
     await prisma.user.update({ where: { id: N.id }, data: { primerPagoEn: new Date(Date.now() - 31 * 86_400_000) } })
     check('Pasado el mes, el aviso desaparece (ya paga precio normal)', (await call(N, 'GET', '/plan')).primerMesInvitado === null)
     invalidarPlan(I.id)
     const planI = await resolverPlan(I.id)
-    check('Iris ahora tiene KIRI PLUS por invitar', planI.tier === 'PLUS' && planI.fuente === 'prueba')
+    check('Iris sigue en KIRI BÁSICO (ya no se presta PLUS)', planI.tier === 'FREE' && planI.acceso === 'prueba' && (await diasDe(I, 'pruebaPlusHasta')) === 0)
     await pagada(N, 'F-2')
     check('Una segunda factura de Nico no vuelve a premiar', Math.abs((await diasDe(I)) - d1) < 0.01)
 
@@ -233,20 +235,23 @@ async function main() {
       const amigo = await crear(nombre, { invitedById: I.id, isActive: true })
       await pagada(amigo, `F-${nombre}`)
     }
-    const d4 = await diasDe(I)
-    check('Sin tope: 4 amigos que pagan → 4 meses, más el nivel de 3 amigos (1 mes) = 150 días', d4 > 149.9 && d4 <= 150.05, d4.toFixed(2))
+    const d4 = (await diasDe(I)) - dI0
+    check('Sin tope: 4 amigos que pagan → 4 meses, más el nivel de 3 amigos (1 mes) = 150 días de Básico', d4 > 149.9 && d4 <= 150.05, d4.toFixed(2))
     check('…y la misión de 3 amigos queda completa', (await mision(I, 'referido_3')) === 3)
     const planIris = await call(I, 'GET', '/plan')
     check('Mi plan de Iris: 4 activos y 4 con plan; el siguiente premio es el de 5 amigos (falta 1)',
       planIris.referidos?.activos === 4 && planIris.referidos?.pagados === 4 && planIris.referidos?.siguiente?.amigos === 5 && planIris.referidos?.siguiente?.faltanAmigos === 1,
       { activos: planIris.referidos?.activos, pagados: planIris.referidos?.pagados, siguiente: planIris.referidos?.siguiente })
 
-    await prisma.user.update({ where: { id: I.id }, data: { pruebaPlusHasta: new Date(Date.now() - 1000) } })
+    await prisma.user.update({ where: { id: I.id }, data: { pruebaBasicoHasta: new Date(Date.now() - 1000) } })
     invalidarPlan(I.id)
-    check('Al vencerse los días vuelve a FREE', (await resolverPlan(I.id)).tier === 'FREE')
+    check('Al vencerse los días, sin plan pago, Kiri queda bloqueado (vencido)', (await resolverPlan(I.id)).acceso === 'vencido')
+    const bloqueada = await call(I, 'POST', '/budget-categories', { nombre: 'Otra' })
+    check('…las rutas de la plata responden 402 PLAN_VENCIDO', bloqueada.status === 402 && bloqueada.code === 'PLAN_VENCIDO', bloqueada.status)
+    check('…y Mi plan sigue abierto', (await call(I, 'GET', '/plan')).status === 200)
 
     const nuevo = await prisma.user.findUnique({ where: { id: F.id }, select: { pruebaPlusHasta: true } })
-    check('Registrarse SIN enlace no da prueba de PLUS (sin días por defecto)', nuevo?.pruebaPlusHasta === null)
+    check('Ya no hay prueba de PLUS al registrarse', nuevo?.pruebaPlusHasta === null)
   } finally {
     await prisma.user.deleteMany({ where: { id: { in: ids } } })
     const quedan = await prisma.user.count({ where: { id: { in: ids } } })

@@ -3,6 +3,8 @@ import { timingSafeEqual } from 'crypto'
 import { prisma } from '../config/database.js'
 import { acreditarPaquete, paqueteDeProducto, revertirPaquete } from '../lib/economia.js'
 import { olvidarPlan } from '../lib/planes.js'
+import { premiarReferidoPorPago } from '../lib/invitaciones.js'
+import { registrarCompraTienda, type EventoRC } from '../lib/compras-tienda.js'
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -16,22 +18,23 @@ import { olvidarPlan } from '../lib/planes.js'
  *
  * El app_user_id de RevenueCat es el id del usuario en Kiri (lo fija el SDK al
  * configurar). Productos: kiri_monedas_250/600/1300/2800 (consumibles) y
- * kiri_plus_mensual / kiri_pro_mensual (suscripciones).
+ * kiri_basico_mensual / kiri_plus_mensual / kiri_pro_mensual (suscripciones).
+ * El precio del primer mes (2.900 / 7.900 / 12.900) es la oferta de bienvenida
+ * de cada suscripción en App Store Connect y Google Play Console.
+ *
+ * Cada cobro, reembolso, cancelación o vencimiento también se registra en
+ * Authoriza (lib/compras-tienda.ts) para llevar allá el control de lo que paga
+ * cada cliente; si Authoriza no responde, queda pendiente y se reintenta.
  */
 const router = Router()
 
-const TIER_DE_PRODUCTO: Record<string, 'PLUS' | 'PRO'> = { kiri_plus_mensual: 'PLUS', kiri_pro_mensual: 'PRO' }
+const TIER_DE_PRODUCTO: Record<string, 'BASICO' | 'PLUS' | 'PRO'> = { kiri_basico_mensual: 'BASICO', kiri_plus_mensual: 'PLUS', kiri_pro_mensual: 'PRO' }
 
 function autorizado(req: Request) {
   const secreto = process.env.REVENUECAT_WEBHOOK_SECRET || ''
   if (secreto.length < 16) return false
   const a = Buffer.from(String(req.headers.authorization || '')), b = Buffer.from(`Bearer ${secreto}`)
   return a.length === b.length && timingSafeEqual(a, b)
-}
-
-interface EventoRC {
-  type?: string; app_user_id?: string; aliases?: string[]; product_id?: string; new_product_id?: string
-  transaction_id?: string; expiration_at_ms?: number | null; cancel_reason?: string; environment?: string; store?: string
 }
 
 router.post('/revenuecat', async (req: Request, res: Response): Promise<void> => {
@@ -56,6 +59,7 @@ router.post('/revenuecat', async (req: Request, res: Response): Promise<void> =>
         await revertirPaquete(userId, ev.transaction_id)
         console.info(`[Pagos] reembolso de ${ev.product_id} a ${userId}`)
       }
+      await registrarCompraTienda(userId, ev)
       res.json({ ok: true }); return
     }
 
@@ -66,12 +70,15 @@ router.post('/revenuecat', async (req: Request, res: Response): Promise<void> =>
       const hasta = ev.expiration_at_ms ? new Date(ev.expiration_at_ms) : new Date(Date.now() + 31 * 86400000)
       if (['INITIAL_PURCHASE', 'RENEWAL', 'UNCANCELLATION', 'PRODUCT_CHANGE', 'SUBSCRIPTION_EXTENDED', 'TEMPORARY_ENTITLEMENT_GRANT', 'REFUND_REVERSED'].includes(ev.type)) {
         await prisma.user.update({ where: { id: userId }, data: { planTienda: tier, planTiendaHasta: hasta } })
+        // Primer pago: ya no tiene precio de bienvenida y cuenta como amigo suscrito de quien lo invitó
+        if (ev.type === 'INITIAL_PURCHASE') await premiarReferidoPorPago(userId).catch(() => null)
       } else if (ev.type === 'EXPIRATION' || (ev.type === 'CANCELLATION' && ev.cancel_reason === 'CUSTOMER_SUPPORT')) {
         // Cancelar sin reembolso deja el plan hasta que venza (llega luego como EXPIRATION)
         if (!user.planTienda || user.planTienda === tier) await prisma.user.update({ where: { id: userId }, data: { planTiendaHasta: new Date() } })
       }
       olvidarPlan(userId)
       console.info(`[Pagos] ${ev.type} ${producto} (${tier}) para ${userId}`)
+      await registrarCompraTienda(userId, ev)
     }
     res.json({ ok: true })
   } catch (error) {

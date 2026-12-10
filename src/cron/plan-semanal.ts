@@ -8,7 +8,8 @@
  */
 import cron from 'node-cron'
 import { cerrarSemanasVencidas } from '../lib/plan-semanal.js'
-import { avisarFinDePrueba } from '../lib/prueba-plus.js'
+import { avisarFinDePrueba } from '../lib/prueba-basico.js'
+import { reintentarComprasTienda } from '../lib/compras-tienda.js'
 
 export function initPlanSemanalCron() {
   cron.schedule('30 8 * * *', async () => {
@@ -28,5 +29,14 @@ export function initPlanSemanalCron() {
       console.error('[Cron] Error avisando fin de prueba:', error)
     }
   }, { timezone: 'America/Bogota' })
+  // Compras con la tienda que no entraron a Authoriza (estaba caído): cada hora
+  cron.schedule('20 * * * *', async () => {
+    try {
+      const r = await reintentarComprasTienda()
+      if (r.registradas || r.pendientes) console.log(`[Cron] Compras de tienda a Authoriza: ${r.registradas} registradas, ${r.pendientes} pendientes`)
+    } catch (error) {
+      console.error('[Cron] Error reintentando compras de tienda:', error)
+    }
+  })
   console.log('[Cron] Cierre del plan semanal programado (8:30 AM) y avisos de fin de prueba (9:00 AM)')
 }

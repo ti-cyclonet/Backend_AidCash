@@ -106,7 +106,7 @@ con sus días de pago; se cambia en Perfil).
   racha y las 14 insignias de racha (1, 3, 5, 7, 10, 14, 21, 30, 50, 60, 100, 150, 200 y 365 días; +50 XP cada una).
 - Capullos de la racha: cuelgan de las ramas del árbol 3D. Si un día no entra a Kiri, un capullo se abre
   (sale una mariposa) y la racha sigue; ese día no suma XP. KIRI PLUS trae 1 por semana y KIRI PRO 2
-  (vuelven el lunes, no se acumulan); FREE no trae, pero cada amigo invitado que empieza a usar Kiri
+  (vuelven el lunes, no se acumulan); KIRI BÁSICO no trae, pero cada amigo invitado que empieza a usar Kiri
   da 1 que se guarda. Si faltó más días de los que alcanzan los capullos, no se gasta ninguno y la racha
   vuelve a empezar. Se ven en la hoja de la racha y tocando un capullo del árbol.
 - Invitar amigos a Kiri ya no es una misión: está en Mi plan → Invita y gana.
@@ -175,7 +175,7 @@ con sus días de pago; se cambia en Perfil).
   deudas, todo va a ahorro. Opción de recortar la mitad de los gastos hormiga.
 - Muestra el día en que queda libre de deudas, los intereses que se ahorra, lo ahorrado y su
   patrimonio al final del horizonte (3 a 24 meses). En KIRI PRO puede guardar el escenario desde
-  la tarjeta. En KIRI FREE la tarjeta sale bloqueada (las proyecciones son de PLUS).
+  la tarjeta. En KIRI BÁSICO la tarjeta sale bloqueada (las proyecciones son de PLUS).
 
 ## OBLIGACIONES — ruta /obligaciones
 - Todo lo que debes pagar: deudas y gastos fijos (arriendo, servicios, internet, suscripciones;
@@ -306,11 +306,17 @@ con sus días de pago; se cambia en Perfil).
   factura pendiente, Mi plan la muestra arriba con su valor y fecha.
 
 ## PLANES KIRI (precios en COP)
-- KIRI FREE ($0): registrar gastos, ingresos y pagos sin límite; deudas y gastos fijos SIN límite;
-  plan semanal; árbol, misiones, racha y tienda del jardín; fondo de emergencia. Límites: 3 categorías, 2 bolsillos, 1 "me deben",
-  2 ingresos extra, 2 conexiones; SIN proyecciones (son de PLUS); historial solo del mes actual;
-  IA al mes: 5 mensajes con Kiri Coach, 5 dictados, 3 escaneos. Sin préstamos entre usuarios, deudas ni
-  bolsillos compartidos.
+- YA NO HAY PLAN GRATIS (desde diciembre de 2026). Toda cuenta prueba KIRI BÁSICO 30 días gratis, sin
+  tarjeta (las cuentas que ya existían empiezan sus 30 días al entrar tras la actualización). Faltando
+  3, 2 y 1 día Kiri lo avisa. Al terminar, sin un plan pago, Kiri queda bloqueado salvo Mi plan y
+  Perfil hasta que elija un plan; NADA de lo registrado se borra: al suscribirse vuelve todo.
+- Precio de bienvenida: la PRIMERA vez que alguien se suscribe, pagando mensual, su primer mes vale
+  $2.900 en KIRI BÁSICO, $7.900 en KIRI PLUS o $12.900 en KIRI PRO; después, el precio normal.
+- KIRI BÁSICO ($4.900/mes o $49.000/año): registrar gastos, ingresos y pagos sin límite; deudas y
+  gastos fijos SIN límite; plan semanal; árbol, misiones, racha y tienda del jardín; fondo de
+  emergencia. Límites: 5 categorías, 3 bolsillos, 1 "me deben", 2 ingresos extra, 5 conexiones;
+  SIN proyecciones (son de PLUS); historial de 3 meses; IA al mes: 30 mensajes con Kiri Coach,
+  20 dictados, 10 escaneos. Sin préstamos entre usuarios, deudas ni bolsillos compartidos.
 - KIRI PLUS ($14.900/mes o $139.000/año): 20 categorías, 10 bolsillos, deudas, gastos fijos,
   "me deben", ingresos extra ilimitados, 20 conexiones; préstamos y deudas compartidas, 3 bolsillos
   compartidos; proyecciones de 3 a 24 meses con "recortar gastos hormiga"; historial de 24 meses y
@@ -327,24 +333,24 @@ con sus días de pago; se cambia en Perfil).
   mes: 500 mensajes, 300 dictados, 100 escaneos. Además: "Kiri Coach te escribe" cada semana, un cofre
   legendario cada mes y 2 capullos por semana para la racha.
 - Las cuotas de IA se renuevan el día 1 de cada mes; Mi plan muestra "Tu uso este mes".
-- Toda cuenta nueva prueba KIRI PLUS 14 días gratis al entrar por primera vez (sin tarjeta); al
-  terminar pasa sola a KIRI FREE sin perder nada. Quien llega con el enlace de un amigo tiene 30 días.
 - "Invita y gana" (Mi plan, sección Invita y gana; enlace en Social, el árbol o por WhatsApp):
-  1) El amigo llega con el enlace: 30 días de KIRI PLUS gratis y, al suscribirse, 30% en su primer
-     mes de KIRI PLUS o 10% en KIRI PRO (solo pagando mensual).
-  0) Se presenta como "pases de KIRI PLUS de 30 días para regalar" (botón "Regalar pase").
+  Ya no se regala KIRI PLUS ni PRO: todo gira alrededor de KIRI BÁSICO.
+  1) El amigo llega con el enlace: sus 30 días de prueba como todos y, de regalo, el árbol Cerezo
+     para su isla (se lo pone en la tienda del jardín, en Árboles). Al suscribirse tiene el precio de
+     bienvenida de todos. Botón "Invitar" para mandarle el enlace.
   2) Cuando el amigo empieza a usar Kiri (3 movimientos en 2 días distintos), LOS DOS ganan +20
      mensajes, +10 dictados y +5 escaneos de Kiri Coach (se suman a la cuota de ese mes; si al mes le
      quedan 7 días o menos, al siguiente). Además quien invitó gana, en cualquier plan, +150 monedas,
-     un cofre raro y 1 capullo para su racha; y si ya paga PLUS o PRO, 10% de descuento en su próxima
+     un cofre raro y 1 capullo para su racha; y si ya paga un plan, 10% de descuento en su próxima
      factura por cada amigo así, hasta 50% (se aplica sobre un mes del plan).
-  3) Cuando el amigo paga su primera factura: si quien invitó ya paga PLUS o PRO, gana 50% de
-     descuento en su próxima factura (sumado al 10% por amigo nunca pasa de un mes gratis); si está en
-     FREE, 30 días de KIRI PLUS.
+  3) Cuando el amigo paga su primera factura: si quien invitó ya paga un plan, gana 50% de
+     descuento en su próxima factura (sumado al 10% por amigo nunca pasa de un mes gratis); si no
+     paga, 30 días de KIRI BÁSICO gratis.
   4) Niveles SIN TOPE por amigos activos: 1 amigo → insignia "Primer brote" + 20 mensajes extra;
      3 → 1 mes gratis de tu plan; 5 → insignia "Jardinero social" + 50 mensajes, 20 dictados y 10
-     escaneos; 10 (y 2 de ellos con plan pago) → 3 meses de KIRI PRO + insignia "Embajador Kiri";
-     25 (y 5 con plan) → KIRI PRO por 1 año. Quien ya paga PRO recibe esos meses en su factura.
+     escaneos; 10 (y 2 de ellos con plan pago) → 3 meses gratis de tu plan + insignia "Embajador
+     Kiri"; 25 (y 5 con plan) → 1 año gratis de tu plan. Quien paga los recibe como meses gratis en su
+     factura; quien no paga, como días de KIRI BÁSICO.
   Mi plan muestra invitados, cuántos usan Kiri, cuántos tienen plan, el siguiente premio y los
   premios ganados. En "Tu uso este mes" los usos extra aparecen como "(+N por invitar)".
 - En "Me deben", el recordatorio por WhatsApp incluye una posdata con el enlace de Kiri.
