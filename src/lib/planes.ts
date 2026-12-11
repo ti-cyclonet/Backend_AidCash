@@ -89,9 +89,10 @@ export const PRUEBA_BASICO_DIAS = 30
 export const LANZAMIENTO_BASICO = new Date('2026-12-09T05:00:00.000Z')
 /**
  * Precio del primer mes la PRIMERA vez que alguien se suscribe (cualquier plan,
- * pago mensual). Precio normal: Básico 4.900, PLUS 14.900, PRO 24.900.
+ * pago mensual). Precio normal: Básico 6.900, PLUS 14.900, PRO 24.900.
+ * Desde 2026-12-11: Básico 3.900 (casi la mitad), PLUS 30% menos, PRO 10% menos.
  */
-export const PRECIO_PRIMER_MES: Record<Tier, number> = { FREE: 2900, PLUS: 7900, PRO: 12900 }
+export const PRECIO_PRIMER_MES: Record<Tier, number> = { FREE: 3900, PLUS: 10400, PRO: 22400 }
 
 /**
  * Qué puede hacer la persona en la app:

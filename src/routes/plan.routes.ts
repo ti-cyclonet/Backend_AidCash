@@ -61,7 +61,7 @@ router.get('/', authMiddleware, async (req: Request, res: Response) => {
       } : null,
       // Ventana "Kiri se actualizó": cuentas creadas antes del cambio que aún no la ven
       novedadesPendientes: !u?.novedadesPlanVistoEn && !!u && u.createdAt < LANZAMIENTO_BASICO,
-      // { FREE: 2900, PLUS: 7900, PRO: 12900 } si nunca ha pagado (precio del primer mes)
+      // { FREE: 3900, PLUS: 10400, PRO: 22400 } si nunca ha pagado (precio del primer mes)
       precioPrimerMes,
       // Ya pagó su primera factura con descuento: { pct, hasta } durante ese mes
       primerMesInvitado,
@@ -180,7 +180,7 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
     }
 
     // Precio de bienvenida: la primera vez que se suscribe, el primer mes vale
-    // 2.900 (Básico), 7.900 (PLUS) o 12.900 (PRO), solo en pago mensual. El plan
+    // 3.900 (Básico), 10.400 (PLUS) o 22.400 (PRO), solo en pago mensual. El plan
     // y su precio salen del catálogo de Authoriza por packageId (no del nombre
     // que manda el navegador: así nadie pide "Básico" en un PRO).
     const anual = billingCycle === 'annual'
