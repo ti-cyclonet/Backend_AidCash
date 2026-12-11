@@ -1,5 +1,5 @@
 /**
- * Reporta a Authoriza el consumo de plataformas externas (Cloudinary, Belvo…)
+ * Reporta a Authoriza el consumo de plataformas externas (Cloudinary…)
  * para los indicadores de costos. Acumula en memoria y envía en lote cada
  * minuto: nunca bloquea ni hace fallar la operación que lo origina.
  * Requiere AUTHORIZA_API_URL e INTERNAL_API_KEY; sin la clave no reporta.

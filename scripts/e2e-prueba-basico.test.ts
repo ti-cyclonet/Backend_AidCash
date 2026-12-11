@@ -59,8 +59,8 @@ const DIA = 86400000
 
     // Precio de bienvenida del primer mes
     const precio = await precioPrimerMesDisponible(nuevo.id)
-    check('Primer mes: 2.900 / 7.900 / 12.900', precio?.FREE === 2900 && precio?.PLUS === 7900 && precio?.PRO === 12900, precio)
-    check('Descuento en Authoriza: Básico 40.82%, PLUS 46.98%', pctPrimerMes('FREE', 4900) === 40.82 && pctPrimerMes('PLUS', 14900) === 46.98, [pctPrimerMes('FREE', 4900), pctPrimerMes('PLUS', 14900)])
+    check('Primer mes: 3.900 / 10.400 / 22.400', precio?.FREE === 3900 && precio?.PLUS === 10400 && precio?.PRO === 22400, precio)
+    check('Descuento en Authoriza: Básico 43.48%, PLUS 30.2%, PRO 10.04%', pctPrimerMes('FREE', 6900) === 43.48 && pctPrimerMes('PLUS', 14900) === 30.2 && pctPrimerMes('PRO', 24900) === 10.04, [pctPrimerMes('FREE', 6900), pctPrimerMes('PLUS', 14900), pctPrimerMes('PRO', 24900)])
 
     // Premio a quien no paga: días de Básico
     const antes = (await prisma.user.findUnique({ where: { id: nuevo.id }, select: { pruebaBasicoHasta: true } }))!.pruebaBasicoHasta!

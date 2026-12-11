@@ -311,8 +311,8 @@ con sus días de pago; se cambia en Perfil).
   3, 2 y 1 día Kiri lo avisa. Al terminar, sin un plan pago, Kiri queda bloqueado salvo Mi plan y
   Perfil hasta que elija un plan; NADA de lo registrado se borra: al suscribirse vuelve todo.
 - Precio de bienvenida: la PRIMERA vez que alguien se suscribe, pagando mensual, su primer mes vale
-  $2.900 en KIRI BÁSICO, $7.900 en KIRI PLUS o $12.900 en KIRI PRO; después, el precio normal.
-- KIRI BÁSICO ($4.900/mes o $49.000/año): registrar gastos, ingresos y pagos sin límite; deudas y
+  $3.900 en KIRI BÁSICO, $10.400 en KIRI PLUS o $22.400 en KIRI PRO; después, el precio normal.
+- KIRI BÁSICO ($6.900/mes o $69.000/año): registrar gastos, ingresos y pagos sin límite; deudas y
   gastos fijos SIN límite; plan semanal; árbol, misiones, racha y tienda del jardín; fondo de
   emergencia. Límites: 5 categorías, 3 bolsillos, 1 "me deben", 2 ingresos extra, 5 conexiones;
   SIN proyecciones (son de PLUS); historial de 3 meses; IA al mes: 30 mensajes con Kiri Coach,

@@ -56,7 +56,7 @@ export const MATRIZ: Record<string, VarDef> = {
   sharedDebts: { displayName: 'Deudas compartidas', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   sharedPockets: { displayName: 'Bolsillos compartidos', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   householdBudget: { displayName: 'Presupuesto del hogar en pareja', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
-  openBanking: { displayName: 'Conexión con tu banco (próximamente)', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
+  openBanking: { displayName: 'Movimientos del banco anotados solos (próximamente)', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   receiptItems: { displayName: 'Escáner: separar recibos por productos', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   savedScenarios: { displayName: 'Escenarios guardados en Proyecciones', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   exclusiveBadges: { displayName: 'Insignias exclusivas', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
@@ -89,9 +89,10 @@ export const PRUEBA_BASICO_DIAS = 30
 export const LANZAMIENTO_BASICO = new Date('2026-12-09T05:00:00.000Z')
 /**
  * Precio del primer mes la PRIMERA vez que alguien se suscribe (cualquier plan,
- * pago mensual). Precio normal: Básico 4.900, PLUS 14.900, PRO 24.900.
+ * pago mensual). Precio normal: Básico 6.900, PLUS 14.900, PRO 24.900.
+ * Desde 2026-12-11: Básico 3.900 (casi la mitad), PLUS 30% menos, PRO 10% menos.
  */
-export const PRECIO_PRIMER_MES: Record<Tier, number> = { FREE: 2900, PLUS: 7900, PRO: 12900 }
+export const PRECIO_PRIMER_MES: Record<Tier, number> = { FREE: 3900, PLUS: 10400, PRO: 22400 }
 
 /**
  * Qué puede hacer la persona en la app:

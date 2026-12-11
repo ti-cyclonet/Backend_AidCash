@@ -19,7 +19,7 @@ import { registrarCompraTienda, type EventoRC } from '../lib/compras-tienda.js'
  * El app_user_id de RevenueCat es el id del usuario en Kiri (lo fija el SDK al
  * configurar). Productos: kiri_monedas_250/600/1300/2800 (consumibles) y
  * kiri_basico_mensual / kiri_plus_mensual / kiri_pro_mensual (suscripciones).
- * El precio del primer mes (2.900 / 7.900 / 12.900) es la oferta de bienvenida
+ * El precio del primer mes (3.900 / 10.400 / 22.400) es la oferta de bienvenida
  * de cada suscripción en App Store Connect y Google Play Console.
  *
  * Cada cobro, reembolso, cancelación o vencimiento también se registra en

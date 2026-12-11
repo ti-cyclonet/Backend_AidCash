@@ -23,7 +23,7 @@ const mock = http.createServer((req, res) => {
   req.on('end', () => {
     const json = (status: number, body: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
     if (req.url?.startsWith('/api/packages/landing')) {
-      return json(200, [{ packageId: 'pkg-basico', name: 'KIRI BÁSICO', price: 4900 }, { packageId: 'pkg-plus', name: 'KIRI PLUS', price: 14900 }, { packageId: 'pkg-pro', name: 'KIRI PRO', price: 24900 }])
+      return json(200, [{ packageId: 'pkg-basico', name: 'KIRI BÁSICO', price: 6900 }, { packageId: 'pkg-plus', name: 'KIRI PLUS', price: 14900 }, { packageId: 'pkg-pro', name: 'KIRI PRO', price: 24900 }])
     }
     if (req.url === '/api/auth/upgrade-plan') {
       upgrades.push({ body: JSON.parse(data || '{}'), conClave: req.headers['x-internal-key'] === CLAVE })
@@ -196,23 +196,23 @@ async function main() {
     check('…una sola vez (repetir la activación no suma más días)', Math.abs((await diasDe(N)) - dN) < 0.01)
     const planN = await call(N, 'GET', '/plan')
     check('Nico en prueba → KIRI BÁSICO con días restantes', planN.tier === 'FREE' && planN.acceso === 'prueba' && planN.pruebaBasico?.diasRestantes === 30, { tier: planN.tier, acceso: planN.acceso })
-    check('Precio de bienvenida para todos: Básico 2.900, PLUS 7.900, PRO 12.900', planN.precioPrimerMes?.FREE === 2900 && planN.precioPrimerMes?.PLUS === 7900 && planN.precioPrimerMes?.PRO === 12900, planN.precioPrimerMes)
-    check('Felipe (sin invitación) también lo tiene', (await call(F, 'GET', '/plan')).precioPrimerMes?.PLUS === 7900)
+    check('Precio de bienvenida para todos: Básico 3.900, PLUS 10.400, PRO 22.400', planN.precioPrimerMes?.FREE === 3900 && planN.precioPrimerMes?.PLUS === 10400 && planN.precioPrimerMes?.PRO === 22400, planN.precioPrimerMes)
+    check('Felipe (sin invitación) también lo tiene', (await call(F, 'GET', '/plan')).precioPrimerMes?.PLUS === 10400)
 
     upgrades.length = 0
     const sinFirma = await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly' })
     check('Sin aceptar Términos y datos no se contrata (es la firma del contrato)', sinFirma.status === 400 && upgrades.length === 0, sinFirma.status)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('PLUS mensual → Kiri pide a Authoriza 46,98% en la primera factura (14.900 → 7.900), con la clave interna', upgrades[0]?.body.firstInvoiceDiscountPct === 46.98 && upgrades[0]?.conClave, upgrades[0]?.body.firstInvoiceDiscountPct)
+    check('PLUS mensual → Kiri pide a Authoriza 30,2% en la primera factura (14.900 → 10.400), con la clave interna', upgrades[0]?.body.firstInvoiceDiscountPct === 30.2 && upgrades[0]?.conClave, upgrades[0]?.body.firstInvoiceDiscountPct)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-pro', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('PRO (aunque el navegador diga "PLUS") → 48,19% (24.900 → 12.900): el plan sale del catálogo de Authoriza', upgrades[1]?.body.firstInvoiceDiscountPct === 48.19, upgrades[1]?.body.firstInvoiceDiscountPct)
+    check('PRO (aunque el navegador diga "PLUS") → 10,04% (24.900 → 22.400): el plan sale del catálogo de Authoriza', upgrades[1]?.body.firstInvoiceDiscountPct === 10.04, upgrades[1]?.body.firstInvoiceDiscountPct)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'annual', acceptTerms: true, acceptHabeasData: true })
     check('Pago anual → sin precio de bienvenida', upgrades[2] && upgrades[2].body.firstInvoiceDiscountPct === undefined, upgrades[2]?.body)
     check('…y no queda ningún % guardado para su primera factura', (await prisma.user.findUnique({ where: { id: N.id } }))?.descuentoPrimerMes === null)
     await call(F, 'POST', '/plan/upgrade', { packageId: 'pkg-basico', password: 'x', packageName: 'KIRI BÁSICO', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('Felipe elige KIRI BÁSICO mensual → 40,82% (4.900 → 2.900)', upgrades[3]?.body.firstInvoiceDiscountPct === 40.82, upgrades[3]?.body.firstInvoiceDiscountPct)
+    check('Felipe elige KIRI BÁSICO mensual → 43,48% (6.900 → 3.900)', upgrades[3]?.body.firstInvoiceDiscountPct === 43.48, upgrades[3]?.body.firstInvoiceDiscountPct)
     await call(N, 'POST', '/plan/upgrade', { packageId: 'pkg-plus', password: 'x', packageName: 'KIRI PLUS', billingCycle: 'monthly', acceptTerms: true, acceptHabeasData: true })
-    check('Nico vuelve a elegir PLUS mensual → queda el 47% para su primera factura', (await prisma.user.findUnique({ where: { id: N.id } }))?.descuentoPrimerMes === 47)
+    check('Nico vuelve a elegir PLUS mensual → queda el 30% para su primera factura', (await prisma.user.findUnique({ where: { id: N.id } }))?.descuentoPrimerMes === 30)
     check('Antes de pagar, Mi plan aún no muestra "tu primer mes tuvo precio de bienvenida"', (await call(N, 'GET', '/plan')).primerMesInvitado === null)
 
     const r1 = await pagada(N, 'F-1')
@@ -222,7 +222,7 @@ async function main() {
     check('…y con su primer amigo Iris gana la insignia "Primer brote"', !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: I.id, badgeId: 'ref_primer_brote' } } })))
     const planNPago = await call(N, 'GET', '/plan')
     check('…y Nico ya no tiene precio de bienvenida', planNPago.precioPrimerMes === null)
-    check('…durante ese mes, Mi plan le recuerda que su primer mes tuvo 47% menos', planNPago.primerMesInvitado?.pct === 47, planNPago.primerMesInvitado)
+    check('…durante ese mes, Mi plan le recuerda que su primer mes tuvo 30% menos', planNPago.primerMesInvitado?.pct === 30, planNPago.primerMesInvitado)
     await prisma.user.update({ where: { id: N.id }, data: { primerPagoEn: new Date(Date.now() - 31 * 86_400_000) } })
     check('Pasado el mes, el aviso desaparece (ya paga precio normal)', (await call(N, 'GET', '/plan')).primerMesInvitado === null)
     invalidarPlan(I.id)
