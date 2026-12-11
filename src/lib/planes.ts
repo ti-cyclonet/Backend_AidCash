@@ -56,7 +56,7 @@ export const MATRIZ: Record<string, VarDef> = {
   sharedDebts: { displayName: 'Deudas compartidas', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   sharedPockets: { displayName: 'Bolsillos compartidos', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
   householdBudget: { displayName: 'Presupuesto del hogar en pareja', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
-  openBanking: { displayName: 'Conexión con tu banco (próximamente)', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
+  openBanking: { displayName: 'Movimientos del banco anotados solos (próximamente)', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   receiptItems: { displayName: 'Escáner: separar recibos por productos', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   savedScenarios: { displayName: 'Escenarios guardados en Proyecciones', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },
   exclusiveBadges: { displayName: 'Insignias exclusivas', tipo: 'feature', valores: { FREE: 0, PLUS: 0, PRO: 1 } },

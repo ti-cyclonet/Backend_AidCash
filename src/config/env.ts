@@ -40,11 +40,6 @@ export const env = {
   // con el mismo correo y contraseña de Kiri
   FACTONET_URL: process.env.FACTONET_URL || 'https://billing.cyclonet.com.co',
 
-  // ─── Belvo Open Banking ─────────────────────────────────────────────────────
-  BELVO_SECRET_ID: process.env.BELVO_SECRET_ID || '',
-  BELVO_SECRET_PASSWORD: process.env.BELVO_SECRET_PASSWORD || '',
-  BELVO_ENV: process.env.BELVO_ENV || 'sandbox', // sandbox | production
-
   // ─── Correo saliente (SMTP) — usado por /support. Sin configurar, sendMail
   // no-opea con un warning (mismo patrón que VAPID_* para push) ─────────────
   SMTP_HOST: process.env.SMTP_HOST || '',
