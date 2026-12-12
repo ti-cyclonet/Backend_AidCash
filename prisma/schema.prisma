@@ -161,8 +161,15 @@ model User {
   savingsPockets        SavingsPocket[]
   budgetCategories      BudgetCategory[]
 
-  // Open Banking — Belvo
+  // Open Banking — Belvo (ya no se usa: quedó la tabla)
   belvoLinks            BelvoLink[]
+
+  // Movimientos del banco por correo: el usuario reenvía las alertas de su
+  // banco a <codigo>@<dominio> y Kiri las deja por confirmar
+  correoMovimientos      String?  @unique @map("correo_movimientos")
+  correoMovimientosDesde DateTime? @map("correo_movimientos_desde") // primer correo del banco que llegó
+  reenvioGmailUrl        String?  @map("reenvio_gmail_url")         // enlace para aprobar el reenvío de Gmail
+  movimientosBanco       MovimientoBanco[]
 
   // Relaciones Phase 3 — Social
   sentConnections       Connection[]       @relation("ConnectionRequester")
@@ -1367,4 +1374,33 @@ model SincroTienda {
 
   @@index([createdAt])
   @@map("sincro_tienda")
+}
+
+// ─── Movimientos del banco leídos de las alertas reenviadas por correo ──────
+// Quedan "pendiente" hasta que el usuario los confirma (se vuelven un gasto)
+// o los descarta. La huella evita duplicados si el banco manda dos veces.
+model MovimientoBanco {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  tipo          String    // gasto | ingreso
+  monto         Decimal   @db.Decimal(14, 2)
+  comercio      String
+  banco         String
+  ultimos4      String?   @map("ultimos_4")
+  medio         String?   // tarjeta_credito | debito | cuenta (si la alerta lo dice)
+  fecha         DateTime
+  lectura       String    // patron | ia
+  textoOriginal String    @map("texto_original")
+  huella        String
+  estado        String    @default("pendiente") // pendiente | registrado | descartado
+  budgetCategoryId String? @map("budget_category_id") // categoría sugerida
+  registroId    String?   @map("registro_id") // gasto (impulse_expenses) o ingreso (income_records), según tipo
+  resueltoEn    DateTime? @map("resuelto_en")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, huella])
+  @@index([userId, estado])
+  @@map("movimientos_banco")
 }
