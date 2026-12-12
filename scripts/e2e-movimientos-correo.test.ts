@@ -1,0 +1,100 @@
+/**
+ * Movimientos del banco por correo, de punta a punta (sin AWS):
+ * firma DKIM real con una llave de prueba, remitentes falsos, confirmación de
+ * Gmail, duplicados y marcar como registrado. Usuario temporal @local.test.
+ *   npx tsx scripts/e2e-movimientos-correo.test.ts
+ */
+import { generateKeyPairSync } from 'crypto'
+import { dkimSign } from 'mailauth/lib/dkim/sign.js'
+import { prisma } from '../src/config/database.js'
+import { env } from '../src/config/env.js'
+import { asegurarDireccion, cambiarDireccion, direccionDe, procesarCorreo } from '../src/lib/movimientos-correo/entrante.js'
+
+let pasaron = 0, fallaron = 0
+const check = (nombre: string, ok: boolean, extra?: unknown) => {
+  if (ok) { pasaron++; console.log('PASS ', nombre) } else { fallaron++; console.log('FAIL ', nombre, extra !== undefined ? ' → ' + JSON.stringify(extra) : '') }
+}
+
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+// DNS de mentira: la llave de "kiri._domainkey" para cualquier dominio de prueba
+const resolver = async (nombre: string, tipo: string) => {
+  if (tipo === 'TXT' && nombre.startsWith('kiri._domainkey.')) return [[`v=DKIM1; k=rsa; p=${pub}`]]
+  const e = new Error('no existe') as Error & { code: string }; e.code = 'ENOTFOUND'; throw e
+}
+
+function correo(o: { de: string; para: string; asunto: string; texto: string; fecha?: string }) {
+  return [
+    `From: Alertas <${o.de}>`, `To: ${o.para}`, `Subject: ${o.asunto}`,
+    `Date: ${o.fecha ?? 'Tue, 08 Dec 2026 14:33:00 -0500'}`, `Message-ID: <${Math.random().toString(36).slice(2)}@prueba>`,
+    'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', o.texto, '',
+  ].join('\r\n')
+}
+async function firmado(mensaje: string, dominio: string) {
+  const r = await dkimSign(mensaje, { canonicalization: 'relaxed/relaxed', signatureData: [{ signingDomain: dominio, selector: 'kiri', privateKey: pem }] })
+  return Buffer.from(r.signatures + mensaje)
+}
+
+async function main() {
+  const stamp = Date.now()
+  const u = await prisma.user.create({ data: { nombre: 'Correo Banco', correo: `mov-correo-${stamp}@local.test`, username: `movcorreo${stamp}`, passwordHash: 'x', onboardingDone: true, isActive: true } })
+  try {
+    const codigo = await asegurarDireccion(u.id)
+    const para = direccionDe(codigo)
+    check('Cada usuario tiene su dirección propia', /^k[a-z2-9]{10}$/.test(codigo) && para.endsWith('@' + env.CORREO_MOVIMIENTOS_DOMINIO), para)
+    check('Pedirla otra vez da la misma', (await asegurarDireccion(u.id)) === codigo)
+
+    const texto = 'Bancolombia: Compraste $45.000,00 en EXITO CALLE 80 con tu T.Cred *1234, el 08/12/2026 a las 14:32.'
+    const bueno = await firmado(correo({ de: 'alertasynotificaciones@bancolombia.com.co', para, asunto: 'Alertas y Notificaciones', texto }), 'bancolombia.com.co')
+    const r1 = await procesarCorreo({ crudo: bueno, resolver })
+    check('Alerta de Bancolombia firmada → movimiento por confirmar', r1.resultado === 'creado', r1)
+    const mov = r1.movimientoId ? await prisma.movimientoBanco.findUnique({ where: { id: r1.movimientoId } }) : null
+    check('Lee monto, comercio, tarjeta y banco', !!mov && Number(mov.monto) === 45000 && mov.comercio === 'EXITO CALLE 80' && mov.ultimos4 === '1234' && mov.medio === 'tarjeta_credito' && mov.banco === 'Bancolombia' && mov.estado === 'pendiente', mov)
+    check('Queda marcado que ya llegan correos', !!(await prisma.user.findUnique({ where: { id: u.id } }))?.correoMovimientosDesde)
+
+    const r2 = await procesarCorreo({ crudo: bueno, resolver })
+    check('El mismo correo dos veces no se duplica', r2.resultado === 'duplicado' && r2.movimientoId === r1.movimientoId, r2)
+
+    const falsoSinFirma = Buffer.from(correo({ de: 'alertasynotificaciones@bancolombia.com.co', para, asunto: 'Alerta', texto: texto.replace('45.000', '99.000') }))
+    check('Sin firma DKIM del banco se rechaza (no se pueden inventar movimientos)', (await procesarCorreo({ crudo: falsoSinFirma, resolver })).resultado === 'firma_no_valida')
+
+    const firmaDeOtro = await firmado(correo({ de: 'alertasynotificaciones@bancolombia.com.co', para, asunto: 'Alerta', texto: texto.replace('45.000', '98.000') }), 'estafa.com')
+    check('Firmado por otro dominio haciéndose pasar por el banco se rechaza', (await procesarCorreo({ crudo: firmaDeOtro, resolver })).resultado === 'firma_no_valida')
+
+    const desconocido = await firmado(correo({ de: 'promo@tienda.com', para, asunto: 'Compraste', texto }), 'tienda.com')
+    check('Un remitente que no es banco se ignora', (await procesarCorreo({ crudo: desconocido, resolver })).resultado === 'remitente_no_valido')
+
+    const codigoOtp = await firmado(correo({ de: 'alertas@bancolombia.com.co', para, asunto: 'Código', texto: 'Tu código de seguridad es 482913. No lo compartas.' }), 'bancolombia.com.co')
+    check('Un código de seguridad no es movimiento', (await procesarCorreo({ crudo: codigoOtp, resolver })).resultado === 'no_es_movimiento')
+
+    const ingreso = await firmado(correo({ de: 'notificaciones@davivienda.com', para, asunto: 'Abono', texto: 'Recibiste una transferencia por $1.900.000 de EMPRESA XYZ SAS en tu cuenta *4455' }), 'davivienda.com')
+    const r3 = await procesarCorreo({ crudo: ingreso, resolver })
+    const movI = r3.movimientoId ? await prisma.movimientoBanco.findUnique({ where: { id: r3.movimientoId } }) : null
+    check('Davivienda: un ingreso queda como ingreso', movI?.tipo === 'ingreso' && Number(movI.monto) === 1900000 && movI.banco === 'Davivienda', movI)
+
+    const gmail = await firmado(correo({ de: 'forwarding-noreply@google.com', para, asunto: '(#123456) Confirmación de reenvío de Gmail', texto: 'Para permitir el reenvío haz clic en el enlace: https://mail-settings.google.com/mail/vf-%5BANGjdJ8abc%5D-xyz Código de confirmación: 123456' }), 'google.com')
+    check('Confirmación de reenvío de Gmail → se guarda el enlace', (await procesarCorreo({ crudo: gmail, resolver })).resultado === 'confirmacion_gmail'
+      && (await prisma.user.findUnique({ where: { id: u.id } }))?.reenvioGmailUrl === 'https://mail-settings.google.com/mail/vf-%5BANGjdJ8abc%5D-xyz')
+
+    const propio = await firmado(correo({ de: u.correo, para, asunto: 'Fwd: Alerta', texto: '---------- Forwarded message --------- De: Bancolombia <alertasynotificaciones@bancolombia.com.co> Pagaste $12.500 en TOSTAO 07/12/2026 08:10' }), 'local.test')
+    const r4 = await procesarCorreo({ crudo: propio, resolver })
+    const movP = r4.movimientoId ? await prisma.movimientoBanco.findUnique({ where: { id: r4.movimientoId } }) : null
+    check('Reenviado a mano desde su propio correo (firmado) también vale', r4.resultado === 'creado' && movP?.banco === 'Bancolombia' && movP?.comercio === 'TOSTAO', { r4, movP })
+
+    // Registrar: el gasto lo crea la app; aquí se valida que sea suyo
+    const gasto = await prisma.impulseExpense.create({ data: { userId: u.id, nombre: 'EXITO CALLE 80', monto: 45000, periodo: '2026-12-1' } })
+    await prisma.movimientoBanco.update({ where: { id: r1.movimientoId! }, data: { estado: 'registrado', registroId: gasto.id } })
+    check('Registrado ya no sale en pendientes', (await prisma.movimientoBanco.count({ where: { userId: u.id, estado: 'pendiente' } })) === 2)
+
+    // Dirección nueva: la vieja deja de recibir
+    await cambiarDireccion(u.id)
+    check('Con dirección nueva, la vieja ya no recibe', (await procesarCorreo({ crudo: bueno, resolver })).resultado === 'usuario_desconocido')
+  } finally {
+    await prisma.user.delete({ where: { id: u.id } }).catch(() => {})
+    await prisma.$disconnect()
+  }
+  console.log(`\n${pasaron}/${pasaron + fallaron} pasaron`)
+  if (fallaron) process.exit(1)
+}
+main().catch(e => { console.error(e); process.exit(1) })

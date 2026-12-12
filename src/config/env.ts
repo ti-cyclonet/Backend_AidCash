@@ -40,6 +40,12 @@ export const env = {
   // con el mismo correo y contraseña de Kiri
   FACTONET_URL: process.env.FACTONET_URL || 'https://billing.cyclonet.com.co',
 
+  // ─── Movimientos del banco por correo ───────────────────────────────────
+  // Dominio que recibe las alertas reenviadas (<codigo>@dominio, MX → AWS SES)
+  CORREO_MOVIMIENTOS_DOMINIO: process.env.CORREO_MOVIMIENTOS_DOMINIO || 'movimientos.cyclonet.com.co',
+  // Clave que AWS (SNS) manda en la URL al entregar un correo: sin ella no se acepta
+  CORREO_ENTRANTE_TOKEN: process.env.CORREO_ENTRANTE_TOKEN || '',
+
   // ─── Correo saliente (SMTP) — usado por /support. Sin configurar, sendMail
   // no-opea con un warning (mismo patrón que VAPID_* para push) ─────────────
   SMTP_HOST: process.env.SMTP_HOST || '',

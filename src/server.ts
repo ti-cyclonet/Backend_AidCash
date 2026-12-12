@@ -38,6 +38,8 @@ import externalLoansRoutes from './routes/external-loans.routes.js'
 import inviteLinksRoutes from './routes/invite-links.routes.js'
 import hogarRoutes from './routes/hogar.routes.js'
 import pagosRoutes from './routes/pagos.routes.js'
+import correoEntranteRoutes from './routes/correo-entrante.routes.js'
+import movimientosBancoRoutes from './routes/movimientos-banco.routes.js'
 import aiRoutes from './routes/ai.routes.js'
 import { initMissionRemindersCron } from './cron/mission-reminders.js'
 import expenseSplitRoutes from './routes/expense-split.routes.js'
@@ -99,7 +101,7 @@ app.use(limiter)
 
 // Doble toque en el celular → un solo gasto, pago o ahorro (middleware/anti-doble.ts).
 // Fuera: login (tiene sus propias reglas) y el webhook de la tienda (ya es idempotente).
-app.use((req, res, next) => (req.path.startsWith('/api/auth/') || req.path.startsWith('/api/pagos/') ? next() : antiDoble(req, res, next)))
+app.use((req, res, next) => (req.path.startsWith('/api/auth/') || req.path.startsWith('/api/pagos/') || req.path.startsWith('/api/correo-entrante/') ? next() : antiDoble(req, res, next)))
 
 /*
  * Límite estricto SOLO para lo que prueba credenciales (login, registro, olvidé la
@@ -152,6 +154,8 @@ app.use('/api/invite-links', inviteLinksRoutes)
 app.use('/api/hogar', hogarRoutes)
 // Webhook de compras en la app (RevenueCat): se autentica con su propia clave, no con el login
 app.use('/api/pagos', pagosRoutes)
+app.use('/api/correo-entrante', correoEntranteRoutes)
+app.use('/api/movimientos-banco', movimientosBancoRoutes)
 app.use('/api/ai', aiRoutes)
 app.use('/api/notifications', notificationsRoutes)
 app.use('/api/expenses/split', expenseSplitRoutes)
