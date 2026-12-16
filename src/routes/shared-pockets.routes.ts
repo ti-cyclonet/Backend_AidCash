@@ -442,7 +442,7 @@ router.patch('/:id', validate(updateSchema), async (req: Request, res: Response)
     for (const m of pocket.members.filter(x => x.userId !== userId)) {
       emitToUser(m.userId, SOCKET_EVENTS.SHARED_DEPOSIT, { type: 'updated', pocketId })
       avisar(m.userId, {
-        title: `🎯 ${quien} cambió el ahorro "${updated.nombre}"`,
+        title: `${quien} cambió el ahorro "${updated.nombre}"`,
         body: meta !== undefined && meta !== antes ? `La meta pasó de ${fmt(antes)} a ${fmt(meta)}.` : 'Ahora se llama así.',
         url: '/social?tab=pockets',
         tag: `pocket-edit-${pocketId}`,

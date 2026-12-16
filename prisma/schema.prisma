@@ -592,6 +592,8 @@ model UserBadge {
   userId     String   @map("user_id")
   badgeId    String   @map("badge_id")
   unlockedAt DateTime @default(now()) @map("unlocked_at")
+  /// Lugar (1-3) en la tarjeta de Social; null = no se muestra
+  enTarjeta  Int?     @map("en_tarjeta")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

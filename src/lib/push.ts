@@ -18,7 +18,7 @@ const VAPID_EMAIL = process.env.VAPID_EMAIL ?? 'mailto:admin@kiri.app'
 
 if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
   webpush.setVapidDetails(VAPID_EMAIL, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
-  console.log('[Push] VAPID configurado ✅')
+  console.log('[Push] VAPID configurado')
 } else {
   console.warn('[Push] VAPID_PUBLIC_KEY o VAPID_PRIVATE_KEY no configuradas. Push notifications deshabilitadas.')
 }
@@ -115,7 +115,7 @@ export async function contarDispositivos(userId: string): Promise<number> {
 
 export function pushSocialInvite(userId: string, fromName: string) {
   return sendPushToUser(userId, {
-    title: '📬 Nueva solicitud social',
+    title: 'Nueva solicitud social',
     body: `${fromName} quiere conectarse contigo en Kiri Finance.`,
     tag: 'social-invite',
     url: '/social',
@@ -124,7 +124,7 @@ export function pushSocialInvite(userId: string, fromName: string) {
 
 export function pushLoanPayment(userId: string, fromName: string, monto: number) {
   return sendPushToUser(userId, {
-    title: '💸 Abono recibido',
+    title: 'Abono recibido',
     body: `${fromName} registró un abono de $${monto.toLocaleString('es-CO')} a tu préstamo.`,
     tag: 'loan-payment',
     url: '/social',
@@ -133,7 +133,7 @@ export function pushLoanPayment(userId: string, fromName: string, monto: number)
 
 export function pushPaymentReminder(userId: string, debtName: string, daysUntil: number) {
   return sendPushToUser(userId, {
-    title: '⏰ Pago próximo a vencer',
+    title: 'Pago próximo a vencer',
     body: `Tu pago de "${debtName}" vence en ${daysUntil} día${daysUntil > 1 ? 's' : ''}. No olvides pagarlo.`,
     tag: 'payment-reminder',
     url: '/obligaciones',
@@ -142,7 +142,7 @@ export function pushPaymentReminder(userId: string, debtName: string, daysUntil:
 
 export function pushKiriTip(userId: string, message: string) {
   return avisar(userId, {
-    title: '🌱 Consejo Kiri',
+    title: 'Consejo Kiri',
     body: message,
     tag: 'kiri-tip',
     url: '/gestion',
@@ -151,7 +151,7 @@ export function pushKiriTip(userId: string, message: string) {
 
 export function pushSavingsDeposit(userId: string, pocketName: string, fromName: string) {
   return sendPushToUser(userId, {
-    title: '💰 Depósito en bolsillo compartido',
+    title: 'Depósito en bolsillo compartido',
     body: `${fromName} depositó en "${pocketName}".`,
     tag: 'savings-deposit',
     url: '/social',
@@ -160,7 +160,7 @@ export function pushSavingsDeposit(userId: string, pocketName: string, fromName:
 
 export function pushGardenWatered(userId: string, fromName: string) {
   return sendPushToUser(userId, {
-    title: `💧 ${fromName} regó tu árbol`,
+    title: `${fromName} regó tu árbol`,
     body: 'Entra a Kiri y sigue cuidando tus finanzas para que siga creciendo.',
     tag: 'garden-watered',
     url: '/jardin',
@@ -169,7 +169,7 @@ export function pushGardenWatered(userId: string, fromName: string) {
 
 export function pushMissionReady(userId: string, missionTitle: string) {
   return sendPushToUser(userId, {
-    title: '🎯 ¡Misión completada!',
+    title: '¡Misión completada!',
     body: `"${missionTitle}" ya está lista — ve a reclamar tu recompensa.`,
     tag: 'mission-ready',
     url: '/misiones',
@@ -178,7 +178,7 @@ export function pushMissionReady(userId: string, missionTitle: string) {
 
 export function pushInviteAccepted(userId: string, nombre: string) {
   return sendPushToUser(userId, {
-    title: '✅ Conexión aceptada',
+    title: 'Conexión aceptada',
     body: `${nombre} aceptó tu invitación. Ya están conectados en Kiri.`,
     tag: 'social-accepted',
     url: '/social',
@@ -187,7 +187,7 @@ export function pushInviteAccepted(userId: string, nombre: string) {
 
 export function pushSplitRequested(userId: string, fromName: string, monto: number, gasto: string) {
   return sendPushToUser(userId, {
-    title: '🧾 Te dividieron un gasto',
+    title: 'Te dividieron un gasto',
     body: `${fromName} dividió "${gasto}" contigo: tu parte es $${Math.round(monto).toLocaleString('es-CO')}.`,
     tag: 'split-requested',
     url: '/social',
@@ -196,7 +196,7 @@ export function pushSplitRequested(userId: string, fromName: string, monto: numb
 
 export function pushReferralJoined(userId: string, nombre: string, rolLabel: string | null) {
   return sendPushToUser(userId, {
-    title: `🎉 ${nombre} se unió a Kiri`,
+    title: `${nombre} se unió a Kiri`,
     body: `Entró con tu enlace${rolLabel ? ` y ya está en tus conexiones como ${rolLabel}` : ''}. Cuando registre sus primeros movimientos, los dos ganan más mensajes con Kiri Coach.`,
     tag: 'referral-joined',
     url: '/mi-plan#invita',
@@ -209,7 +209,7 @@ export function pushMissionReminder(userId: string, title: string, body: string)
 
 export function pushBadgeUnlocked(userId: string, badgeName: string) {
   return sendPushToUser(userId, {
-    title: '🏅 ¡Insignia desbloqueada!',
+    title: '¡Insignia desbloqueada!',
     body: `Ganaste "${badgeName}" por tu racha — ve a verla en Misiones.`,
     tag: 'badge-unlocked',
     url: '/misiones',
@@ -218,7 +218,7 @@ export function pushBadgeUnlocked(userId: string, badgeName: string) {
 
 export function pushLoanRequested(userId: string, borrowerName: string, amount: number) {
   return sendPushToUser(userId, {
-    title: '🤝 Nueva solicitud de préstamo',
+    title: 'Nueva solicitud de préstamo',
     body: `${borrowerName} te pidió prestado $${amount.toLocaleString('es-CO')}.`,
     tag: 'loan-request',
     url: '/social',
@@ -227,7 +227,7 @@ export function pushLoanRequested(userId: string, borrowerName: string, amount: 
 
 export function pushLoanApproved(userId: string, otherName: string, requiresConfirmation: boolean) {
   return sendPushToUser(userId, {
-    title: requiresConfirmation ? '📋 Contraoferta de préstamo' : '✅ Préstamo aprobado',
+    title: requiresConfirmation ? 'Contraoferta de préstamo' : 'Préstamo aprobado',
     body: requiresConfirmation
       ? `${otherName} te propuso una tasa de interés — revisa y confirma.`
       : `${otherName} aprobó tu solicitud de préstamo.`,
@@ -240,7 +240,7 @@ const ROLE_LABEL: Record<string, string> = { FRIEND: 'Amigo', FAMILY: 'Familia',
 
 export function pushRoleChangeRequested(userId: string, otherName: string, newRole: string) {
   return sendPushToUser(userId, {
-    title: '🔄 Solicitud de cambio de rol',
+    title: 'Solicitud de cambio de rol',
     body: `${otherName} quiere cambiar su conexión contigo a "${ROLE_LABEL[newRole] ?? newRole}" — debes aprobarlo.`,
     tag: 'role-change-request',
     url: '/social',
@@ -249,7 +249,7 @@ export function pushRoleChangeRequested(userId: string, otherName: string, newRo
 
 export function pushRoleChangeResponded(userId: string, otherName: string, newRole: string, accepted: boolean) {
   return sendPushToUser(userId, {
-    title: accepted ? '✅ Cambio de rol aceptado' : '❌ Cambio de rol rechazado',
+    title: accepted ? 'Cambio de rol aceptado' : 'Cambio de rol rechazado',
     body: accepted
       ? `${otherName} aceptó cambiar su conexión a "${ROLE_LABEL[newRole] ?? newRole}".`
       : `${otherName} rechazó cambiar su conexión a "${ROLE_LABEL[newRole] ?? newRole}".`,
@@ -260,7 +260,7 @@ export function pushRoleChangeResponded(userId: string, otherName: string, newRo
 
 export function pushLoanRejected(userId: string, otherName: string) {
   return sendPushToUser(userId, {
-    title: '❌ Préstamo rechazado',
+    title: 'Préstamo rechazado',
     body: `${otherName} rechazó la solicitud de préstamo.`,
     tag: 'loan-rejected',
     url: '/social',
@@ -269,7 +269,7 @@ export function pushLoanRejected(userId: string, otherName: string) {
 
 export function pushLoanCancelled(userId: string, borrowerName: string) {
   return sendPushToUser(userId, {
-    title: '🚫 Solicitud cancelada',
+    title: 'Solicitud cancelada',
     body: `${borrowerName} canceló su solicitud de préstamo.`,
     tag: 'loan-cancelled',
     url: '/social',
@@ -278,7 +278,7 @@ export function pushLoanCancelled(userId: string, borrowerName: string) {
 
 export function pushLoanPaymentStatus(userId: string, status: 'confirmado' | 'rechazado', monto: number) {
   return sendPushToUser(userId, {
-    title: status === 'confirmado' ? '✅ Abono confirmado' : '❌ Abono rechazado',
+    title: status === 'confirmado' ? 'Abono confirmado' : 'Abono rechazado',
     body: status === 'confirmado'
       ? `Tu abono de $${monto.toLocaleString('es-CO')} fue confirmado.`
       : `Tu abono de $${monto.toLocaleString('es-CO')} fue rechazado — vuelve a intentarlo.`,
@@ -292,7 +292,7 @@ export function pushObligationDue(userId: string, nombre: string, diasRestantes:
     ? `"${nombre}" vence hoy. No olvides pagarlo.`
     : `"${nombre}" vence en ${diasRestantes} día${diasRestantes > 1 ? 's' : ''}.`
   return avisar(userId, {
-    title: diasRestantes === 0 ? '⏰ Vence hoy' : '📅 Pago próximo a vencer',
+    title: diasRestantes === 0 ? 'Vence hoy' : 'Pago próximo a vencer',
     body,
     tag: 'obligation-due',
     url: '/obligaciones',
@@ -301,7 +301,7 @@ export function pushObligationDue(userId: string, nombre: string, diasRestantes:
 
 export function pushObligationOverdue(userId: string, nombre: string) {
   return avisar(userId, {
-    title: '🚨 Pago vencido',
+    title: 'Pago vencido',
     body: `"${nombre}" ya venció y sigue sin pagarse.`,
     tag: 'obligation-overdue',
     url: '/obligaciones',

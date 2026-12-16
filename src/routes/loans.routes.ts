@@ -172,7 +172,7 @@ router.patch('/:id/fecha', validate(fechaSchema), async (req: Request, res: Resp
     const yo = (soyLender ? loan.lender.nombre : loan.borrower.nombre).split(' ')[0]
     const monto = `$${Math.round(Number(loan.remainingAmount)).toLocaleString('es-CO')}`
     await avisar(otroId, {
-      title: '📅 Cambió la fecha de un préstamo',
+      title: 'Cambió la fecha de un préstamo',
       body: !nueva
         ? `${yo} quitó la fecha del préstamo de ${monto}.`
         : plan.cuotas > 1
@@ -260,7 +260,7 @@ router.post('/:id/ajustar', validate(ajustarSchema), async (req: Request, res: R
     const fmt = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`
     emitToUser(otroId, SOCKET_EVENTS.LOAN_APPROVED, { loanId: loan.id, ajuste: tipo, monto })
     avisar(otroId, {
-      title: tipo === 'aumentar' ? `➕ ${yo} sumó ${fmt(monto)} al préstamo` : `➖ ${yo} bajó ${fmt(monto)} del préstamo`,
+      title: tipo === 'aumentar' ? `${yo} sumó ${fmt(monto)} al préstamo` : `${yo} bajó ${fmt(monto)} del préstamo`,
       body: `${nota?.trim() ? `"${nota.trim()}". ` : ''}Ahora ${nuevoPendiente > 0 ? `faltan ${fmt(nuevoPendiente)}` : 'quedó saldado'}.`,
       url: '/social?tab=loans',
       tag: `loan-ajuste-${loan.id}`,
@@ -398,7 +398,7 @@ router.post('/existente', validate(existenteSchema), requireFeature('p2pLoans'),
     const fmt = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`
     emitToUser(otroId, SOCKET_EVENTS.LOAN_REQUESTED, { loanId: loan.id, amount: monto, existente: true, borrower: { id: userId, nombre: yo?.nombre } })
     avisar(otroId, {
-      title: yoPreste ? `🤝 ${quien} registró que te prestó ${fmt(monto)}` : `🤝 ${quien} registró que le prestaste ${fmt(monto)}`,
+      title: yoPreste ? `${quien} registró que te prestó ${fmt(monto)}` : `${quien} registró que le prestaste ${fmt(monto)}`,
       body: `Es un préstamo que ya tenían (no mueve plata). Falta ${fmt(pendiente)}. Confírmalo en Social para llevar juntos el control.`,
       url: '/social?tab=loans',
       tag: `loan-existente-${loan.id}`,
@@ -448,7 +448,7 @@ router.post('/approve', validate(approveWithInterestSchema), async (req: Request
       const updated = await prisma.loan.update({ where: { id: loanId }, data: { status: 'ACTIVE', activadoEn: new Date() } })
       emitToUser(loan.borrowerId, SOCKET_EVENTS.LOAN_APPROVED, { loanId, amount: Number(loan.amount), existente: true, requiresConfirmation: false })
       avisar(loan.borrowerId, {
-        title: `✅ ${lender?.nombre.split(' ')[0] ?? 'Tu contacto'} confirmó el préstamo`,
+        title: `${lender?.nombre.split(' ')[0]?? 'Tu contacto'} confirmó el préstamo`,
         body: `Ya llevan juntos el control: faltan $${Math.round(Number(loan.remainingAmount)).toLocaleString('es-CO')}.`,
         url: '/social?tab=loans', tipo: 'prestamo',
       }).catch(() => {})
@@ -566,7 +566,7 @@ router.post('/borrower-confirm', validate(borrowerConfirmSchema), async (req: Re
       const quien = borrower?.nombre.split(' ')[0] ?? 'Tu contacto'
       emitToUser(loan.lenderId, accept ? SOCKET_EVENTS.LOAN_APPROVED : SOCKET_EVENTS.LOAN_REJECTED, { loanId, existente: true, borrowerAccepted: accept })
       avisar(loan.lenderId, {
-        title: accept ? `✅ ${quien} confirmó el préstamo` : `❌ ${quien} dice que ese préstamo no es así`,
+        title: accept ? `${quien} confirmó el préstamo` : `${quien} dice que ese préstamo no es así`,
         body: accept
           ? `Ya llevan juntos el control: faltan $${Math.round(Number(loan.remainingAmount)).toLocaleString('es-CO')}.`
           : 'Hablen y vuelvan a registrarlo con los valores correctos.',

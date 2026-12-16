@@ -81,20 +81,20 @@ function buildAlertMessage(projection: UserProjection): string {
 
   if (projection.alertLevel === 'urgent') {
     if (diasRestantes <= 0) {
-      return `🚨 Tu wallet libre está en $0. Tu próximo pago llega en ${diasHastaPago} días. Evita gastos innecesarios.`
+      return `Tu wallet libre está en $0. Tu próximo pago llega en ${diasHastaPago} días. Evita gastos innecesarios.`
     }
-    return `🔴 Alerta: A tu ritmo actual (${formatMoney(gastoPromediodiario)}/día), tu wallet libre (${formatMoney(walletLibre)}) se agotará en ${Math.ceil(diasRestantes)} días, pero tu próximo pago llega en ${diasHastaPago} días. Reduce tus gastos hormiga hoy.`
+    return `Alerta: A tu ritmo actual (${formatMoney(gastoPromediodiario)}/día), tu wallet libre (${formatMoney(walletLibre)}) se agotará en ${Math.ceil(diasRestantes)} días, pero tu próximo pago llega en ${diasHastaPago} días. Reduce tus gastos hormiga hoy.`
   }
 
   if (projection.alertLevel === 'caution') {
-    return `🟡 Atención: Tu wallet libre (${formatMoney(walletLibre)}) alcanza para ~${Math.ceil(diasRestantes)} días más a tu ritmo actual. Considera reducir gastos hormiga esta semana.`
+    return `Atención: Tu wallet libre (${formatMoney(walletLibre)}) alcanza para ~${Math.ceil(diasRestantes)} días más a tu ritmo actual. Considera reducir gastos hormiga esta semana.`
   }
 
   if (projection.alertLevel === 'acceleration') {
     const increase = Math.round(
       ((projection.velocidadSemanaActual - projection.velocidadSemanaAnterior) / projection.velocidadSemanaAnterior) * 100
     )
-    return `📈 Tu velocidad de gasto aumentó un ${increase}% esta semana vs la anterior. Si mantienes este ritmo, podrías quedarte corto antes de fin de mes. ¿Necesitas ajustar tu presupuesto?`
+    return `Tu velocidad de gasto aumentó un ${increase}% esta semana vs la anterior. Si mantienes este ritmo, podrías quedarte corto antes de fin de mes. ¿Necesitas ajustar tu presupuesto?`
   }
 
   return ''
@@ -195,7 +195,7 @@ async function runSpendingProjections(): Promise<void> {
       // frontend (ningún nombre de evento registrado lo reconoce), así que
       // nunca llegaba a mostrarse; se quitó para no dejar código muerto.
       await sendPushToUser(user.id, {
-        title: alertLevel === 'urgent' ? '🔴 Alerta de fondos' : alertLevel === 'caution' ? '🟡 Precaución' : '📈 Patrón detectado',
+        title: alertLevel === 'urgent' ? 'Alerta de fondos' : alertLevel === 'caution' ? 'Precaución' : 'Patrón detectado',
         body: message,
         tag: `spending-projection-${alertLevel}`,
         url: '/gestion',
@@ -226,5 +226,5 @@ export function initSpendingProjectionsCron() {
     timezone: 'America/Bogota',
   })
 
-  console.log('  🧠 Cron Spending Projections: activo (9:00 AM diario)')
+  console.log(' Cron Spending Projections: activo (9:00 AM diario)')
 }

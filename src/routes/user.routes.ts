@@ -488,7 +488,7 @@ router.post('/wallet/income', walletLimiter, validate(walletIncomeSchema), async
 
     // Push notification de confirmación (no bloquea la respuesta)
     sendPushToUser(userId, {
-      title: tipo === 'salario' ? '💰 Sueldo registrado' : '💸 Ingreso extra registrado',
+      title: tipo === 'salario' ? 'Sueldo registrado' : 'Ingreso extra registrado',
       body: `Se distribuyeron $${monto.toLocaleString('es-CO')} en tu billetera inteligente.`,
       tag: 'income-registered',
       url: '/gestion',
@@ -910,7 +910,7 @@ router.post('/push-test', async (req: Request, res: Response): Promise<void> => 
     const dispositivos = await contarDispositivos(userId)
     if (dispositivos > 0) {
       await sendPushToUser(userId, {
-        title: '🔔 ¡Las notificaciones funcionan!',
+        title: '¡Las notificaciones funcionan!',
         body: 'Así te avisaremos de pagos, ingresos, misiones y Social.',
         tag: 'push-test',
         url: '/perfil',

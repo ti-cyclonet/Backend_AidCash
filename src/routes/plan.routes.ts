@@ -666,13 +666,13 @@ router.post('/factura-evento', requireInternalKey, async (req: Request, res: Res
     const valor = fmtCOP(factura.valor)
     const vence = fmtFecha(factura.vence)
     const avisos: Record<typeof evento, { title: string; body: string }> = {
-      emitida: { title: `🧾 Tu factura de Kiri está lista: ${valor}`, body: `Factura ${factura.codigo}${vence ? `, vence el ${vence}` : ''}. Mírala y págala en FactoNet con tu mismo usuario de Kiri.` },
-      vence_hoy: { title: `⏰ Hoy vence tu factura de Kiri (${valor})`, body: `Factura ${factura.codigo}. Págala en FactoNet para no generar recargos.` },
-      aviso_mora: { title: `⚠️ Tu factura de Kiri está vencida`, body: `Factura ${factura.codigo} por ${valor}. Págala pronto en FactoNet para evitar el recargo por mora.` },
-      recargo: { title: `⚠️ Tu factura de Kiri ya tiene recargo por mora`, body: `Factura ${factura.codigo}. Ponte al día en FactoNet para no suspender tu plan.` },
-      suspendida: { title: `🚫 Tu plan de Kiri fue suspendido por falta de pago`, body: `Factura ${factura.codigo} por ${valor}. Paga en FactoNet para reactivarlo.` },
-      pagada: { title: `✅ Pago confirmado: factura ${factura.codigo}`, body: `Recibimos tu pago de ${valor}. ¡Gracias!` },
-      pago_rechazado: { title: `❌ No pudimos confirmar tu pago`, body: `Factura ${factura.codigo}. Revisa el comprobante y vuelve a reportarlo en FactoNet.` },
+      emitida: { title: `Tu factura de Kiri está lista: ${valor}`, body: `Factura ${factura.codigo}${vence ? `, vence el ${vence}` : ''}. Mírala y págala en FactoNet con tu mismo usuario de Kiri.` },
+      vence_hoy: { title: `Hoy vence tu factura de Kiri (${valor})`, body: `Factura ${factura.codigo}. Págala en FactoNet para no generar recargos.` },
+      aviso_mora: { title: `Tu factura de Kiri está vencida`, body: `Factura ${factura.codigo} por ${valor}. Págala pronto en FactoNet para evitar el recargo por mora.` },
+      recargo: { title: `Tu factura de Kiri ya tiene recargo por mora`, body: `Factura ${factura.codigo}. Ponte al día en FactoNet para no suspender tu plan.` },
+      suspendida: { title: `Tu plan de Kiri fue suspendido por falta de pago`, body: `Factura ${factura.codigo} por ${valor}. Paga en FactoNet para reactivarlo.` },
+      pagada: { title: `Pago confirmado: factura ${factura.codigo}`, body: `Recibimos tu pago de ${valor}. ¡Gracias!` },
+      pago_rechazado: { title: `No pudimos confirmar tu pago`, body: `Factura ${factura.codigo}. Revisa el comprobante y vuelve a reportarlo en FactoNet.` },
     }
 
     await prisma.user.update({

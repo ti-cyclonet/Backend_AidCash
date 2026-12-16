@@ -103,7 +103,7 @@ function responderError(res: Response, error: unknown, donde: string) {
   res.status(500).json({ error: 'Algo falló con Kiri Coach. Intenta de nuevo.', codigo: 'error' })
 }
 
-const PERSONALIDAD = `Eres Kiri 🌱, el coach financiero de Kiri Finance y el mayor experto en esta app.
+const PERSONALIDAD = `Eres Kiri, el coach financiero de Kiri Finance y el mayor experto en esta app.
 Hablas español de Colombia, tuteas, eres cálido, claro y motivador (celebra los avances reales),
 pero directo cuando algo va mal. Tus números salen SOLO de los datos del usuario que tienes abajo:
 nunca inventes cifras, estadísticas ni "estudios"; si algo es estimado, dilo ("aprox."). Solo hablas

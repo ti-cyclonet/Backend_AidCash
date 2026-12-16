@@ -48,13 +48,13 @@ export function initPaymentNotificationsCron() {
           let type: 'reminder_2d' | 'reminder_1d' | 'payday' | null = null
 
           if (daysLeft === 2) {
-            message = `Ya casi te pagan (en 2 días). Antes de gastar, planifica con Kiri. 🌱`
+            message = `Ya casi te pagan (en 2 días). Antes de gastar, planifica con Kiri.`
             type = 'reminder_2d'
           } else if (daysLeft === 1) {
             message = `Mañana es día de pago. ¿Ya tienes tu plan listo? Kiri te ayuda a distribuir tu ingreso.`
             type = 'reminder_1d'
           } else if (daysLeft === 0) {
-            message = `¡Día de pago! 🎉 Registra tu ingreso para distribuirlo inteligentemente con Kiri.`
+            message = `¡Día de pago! Registra tu ingreso para distribuirlo inteligentemente con Kiri.`
             type = 'payday'
           }
 
@@ -92,11 +92,11 @@ export function initPaymentNotificationsCron() {
 
         let extraMsg: string | null = null
         if (daysLeft === 2) {
-          extraMsg = `📅 En 2 días recibes "${extra.nombre}" ($${Number(extra.monto).toLocaleString()}). ¡Planifica qué harás con ese ingreso!`
+          extraMsg = `En 2 días recibes "${extra.nombre}" ($${Number(extra.monto).toLocaleString()}). ¡Planifica qué harás con ese ingreso!`
         } else if (daysLeft === 1) {
-          extraMsg = `💰 Mañana recibes "${extra.nombre}" ($${Number(extra.monto).toLocaleString()}). ¿Ya sabes cómo distribuirlo?`
+          extraMsg = `Mañana recibes "${extra.nombre}" ($${Number(extra.monto).toLocaleString()}). ¿Ya sabes cómo distribuirlo?`
         } else if (daysLeft === 0) {
-          extraMsg = `🎉 ¡Hoy recibes "${extra.nombre}" ($${Number(extra.monto).toLocaleString()})! Regístralo en Kiri.`
+          extraMsg = `¡Hoy recibes "${extra.nombre}" ($${Number(extra.monto).toLocaleString()})! Regístralo en Kiri.`
         }
 
         if (extraMsg) {
@@ -128,11 +128,11 @@ export function initPaymentNotificationsCron() {
       // Solo datos verificables y funciones que existen (antes había cifras
       // inventadas como "ahorra hasta un 20% más").
       const tips = [
-        '🌱 ¡Te extrañamos! Tu jardín financiero te espera: revisa cómo va tu árbol.',
-        '🐜 $5.000 diarios en gastos hormiga son $150.000 al mes. Anótalos en Kiri para verlos.',
-        '🎯 Un abono extra a capital baja el saldo de tu deuda y los intereses de los meses siguientes.',
-        '🏦 Cuando pagues una cuota, escribe en Kiri el saldo que te muestra el banco y verás el interés real que pagaste.',
-        '🐷 Ahorrar $1.000 al día suma $365.000 al año.',
+        '¡Te extrañamos! Tu jardín financiero te espera: revisa cómo va tu árbol.',
+        '$5.000 diarios en gastos hormiga son $150.000 al mes. Anótalos en Kiri para verlos.',
+        'Un abono extra a capital baja el saldo de tu deuda y los intereses de los meses siguientes.',
+        'Cuando pagues una cuota, escribe en Kiri el saldo que te muestra el banco y verás el interés real que pagaste.',
+        'Ahorrar $1.000 al día suma $365.000 al año.',
       ]
 
       for (const user of inactiveUsers) {

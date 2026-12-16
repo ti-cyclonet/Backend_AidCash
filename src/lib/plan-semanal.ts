@@ -7,18 +7,18 @@
  * después de pagar las obligaciones del periodo (y de apartar el ahorro
  * sugerido) sale el "disponible para gastar", y se reparte por semanas:
  *   - quincenal → 2 semanas, mensual → 4, según los días reales del periodo
- *     de cobro (una quincena de 15 días queda en 8 + 7, y cada semana recibe
- *     plata según sus días).
+ *     de cobro (una quincena de 15 días queda en 8 + 7), y la plata se
+ *     reparte en partes iguales: la mitad por semana o la cuarta parte.
  *
  * Cómo se mueve:
- *   - La meta de la semana en curso se CONGELA la primera vez que se calcula
- *     (así "lo que debías usar" no cambia después). Solo sube si entra plata
- *     nueva después de congelarla, o si se congeló cuando aún no había saldo.
+ *   - La meta de la semana en curso sale del saldo que había al empezarla
+ *     (los gastos de la semana no la bajan); cambia si entra plata o si
+ *     cambian las obligaciones.
  *   - Las semanas que faltan se recalculan siempre con lo que queda: si se
  *     pasa en una semana, las siguientes bajan; si entra un ingreso, suben.
  *   - Al terminar, cada semana se cierra con lo que de verdad se gastó
  *     (todos los gastos variables, también los hechos con tarjeta):
- *     lograda (+5 monedas, XP del árbol) o fallida. Se cierra al abrir la
+ *     lograda (+15 monedas, XP del árbol) o fallida. Se cierra al abrir la
  *     app o con el cron diario, lo que pase primero; nunca dos veces.
  *
  * Las obligaciones pendientes las manda el cliente (es el mismo número que ya
@@ -345,38 +345,33 @@ export async function planSemanal(userId: string, obligacionesCliente: number, n
   let filas = await prisma.semanaPlan.findMany({ where: { userId, periodo } })
   const fila = (indice: number) => filas.find(f => f.indice === indice)
 
-  // 2. Meta de la semana en curso
+  // 2. Meta de la semana en curso: lo que había para gastar al empezar la
+  // semana, repartido en partes iguales entre las semanas que faltan
+  // (quincenal → mitades, mensual → cuartos). Se calcula sobre el saldo de
+  // antes de los gastos de esta semana: así gastar no baja la meta (si no, la
+  // semana siempre saldría "lograda"), lo que sobró de semanas pasadas se
+  // reparte entre las que quedan y si se pasó, las que quedan bajan.
+  // Antes la meta se congelaba la primera vez y solo podía subir: si ese
+  // primer cálculo llegaba sin las obligaciones (la app aún cargando), la
+  // semana quedaba con todo el saldo y las demás en $0.
   const gastadoActualEfectivo = enSemana(k, true)
-  const diasRestantes = semanas.slice(k).reduce((s, x) => s + x.dias, 0)
-  // Lo que había para gastar al empezar la semana: se reparte el saldo que había
-  // antes de los gastos de esta semana (con las mismas reglas). Sumar el gasto a
-  // lo libre de hoy no sirve: si las obligaciones se comen el saldo, la meta
-  // saldría igual a lo ya gastado y la semana siempre quedaría "lograda".
+  const semanasQuedan = semanas.length - k
   const libreAlEmpezar = disponibleParaGastar(saldo + gastadoActualEfectivo, obligaciones, ahorrado, metaIngresos).libre
-  const calculada = redondear(libreAlEmpezar * actual.dias / Math.max(1, diasRestantes))
+  const metaActual = redondear(libreAlEmpezar / Math.max(1, semanasQuedan))
   const fk = fila(actual.indice)
-  let meta = fk?.congelada ? Number(fk.meta) : null
-  let recongelar = meta === null || (meta === 0 && calculada > 0)
-  if (!recongelar && fk?.congeladaAt && calculada > (meta ?? 0)) {
-    const ingresos = await prisma.incomeRecord.count({ where: { userId, createdAt: { gt: fk.congeladaAt } } })
-    recongelar = ingresos > 0
-  }
-  if (recongelar) {
-    meta = Math.max(meta ?? 0, calculada)
+  if (!fk || Number(fk.meta) !== metaActual || !fk.congelada) {
     await prisma.semanaPlan.upsert({
       where: { userId_periodo_indice: { userId, periodo, indice: actual.indice } },
-      create: { userId, periodo, indice: actual.indice, inicio: actual.inicio, fin: actual.fin, meta, congelada: true, congeladaAt: now },
-      update: { meta, congelada: true, congeladaAt: now },
+      create: { userId, periodo, indice: actual.indice, inicio: actual.inicio, fin: actual.fin, meta: metaActual, congelada: true, congeladaAt: now },
+      update: { meta: metaActual, congelada: true, congeladaAt: fk?.congeladaAt ?? now },
     })
   }
-  const metaActual = meta ?? 0
 
-  // 3. Semanas que faltan: lo libre menos lo que aún le queda a esta semana, repartido por días
+  // 3. Semanas que faltan: lo libre menos lo que aún le queda a esta semana, en partes iguales
   const futuras = semanas.slice(k + 1)
-  const diasFuturos = futuras.reduce((s, x) => s + x.dias, 0)
   const bolsaFutura = Math.max(0, dist.libre - Math.max(0, metaActual - gastadoActualEfectivo))
   for (const s of futuras) {
-    const metaS = diasFuturos > 0 ? redondear(bolsaFutura * s.dias / diasFuturos) : 0
+    const metaS = futuras.length > 0 ? redondear(bolsaFutura / futuras.length) : 0
     const f = fila(s.indice)
     if (f && Number(f.meta) === metaS) continue
     await prisma.semanaPlan.upsert({

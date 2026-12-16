@@ -43,22 +43,22 @@ export async function xpDelArbol(userId: string): Promise<number> {
 
 interface PremioSacudida { tipo: 'xp' | 'boost'; valor: number; peso: number; etiqueta: string; icono: string }
 const PREMIOS_SACUDIDA: PremioSacudida[] = [
-  { tipo: 'xp', valor: 2, peso: 35, etiqueta: '+2 XP', icono: '🍃' },
-  { tipo: 'xp', valor: 5, peso: 30, etiqueta: '+5 XP', icono: '🍎' },
-  { tipo: 'xp', valor: 10, peso: 18, etiqueta: '+10 XP', icono: '🍐' },
-  { tipo: 'xp', valor: 20, peso: 10, etiqueta: '+20 XP', icono: '🌟' },
-  { tipo: 'boost', valor: 2, peso: 5, etiqueta: 'XP x2 por 2 horas', icono: '⚡' },
-  { tipo: 'xp', valor: 50, peso: 2, etiqueta: '¡Premio mayor! +50 XP', icono: '💎' },
+  { tipo: 'xp', valor: 2, peso: 35, etiqueta: '+2 XP', icono: 'hoja' },
+  { tipo: 'xp', valor: 5, peso: 30, etiqueta: '+5 XP', icono: 'manzana' },
+  { tipo: 'xp', valor: 10, peso: 18, etiqueta: '+10 XP', icono: 'pera' },
+  { tipo: 'xp', valor: 20, peso: 10, etiqueta: '+20 XP', icono: 'estrella' },
+  { tipo: 'boost', valor: 2, peso: 5, etiqueta: 'XP x2 por 2 horas', icono: 'rayo' },
+  { tipo: 'xp', valor: 50, peso: 2, etiqueta: '¡Premio mayor! +50 XP', icono: 'gema' },
 ]
 
 /** Premio por tocar el árbol 50 veces seguidas: siempre mejor que la sacudida. */
 export const TOQUES_PREMIO = 50
 const PREMIOS_TOQUES: PremioSacudida[] = [
-  { tipo: 'xp', valor: 15, peso: 40, etiqueta: '+15 XP', icono: '🍊' },
-  { tipo: 'xp', valor: 25, peso: 30, etiqueta: '+25 XP', icono: '🍇' },
-  { tipo: 'xp', valor: 40, peso: 15, etiqueta: '+40 XP', icono: '🌟' },
-  { tipo: 'boost', valor: 3, peso: 10, etiqueta: 'XP x2 por 3 horas', icono: '⚡' },
-  { tipo: 'xp', valor: 100, peso: 5, etiqueta: '¡Premio mayor! +100 XP', icono: '💎' },
+  { tipo: 'xp', valor: 15, peso: 40, etiqueta: '+15 XP', icono: 'naranja' },
+  { tipo: 'xp', valor: 25, peso: 30, etiqueta: '+25 XP', icono: 'uvas' },
+  { tipo: 'xp', valor: 40, peso: 15, etiqueta: '+40 XP', icono: 'estrella' },
+  { tipo: 'boost', valor: 3, peso: 10, etiqueta: 'XP x2 por 3 horas', icono: 'rayo' },
+  { tipo: 'xp', valor: 100, peso: 5, etiqueta: '¡Premio mayor! +100 XP', icono: 'gema' },
 ]
 
 function inicioDeHoy(): Date {

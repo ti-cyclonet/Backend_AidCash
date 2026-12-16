@@ -23,7 +23,7 @@ function getTransporter(): Transporter | null {
       secure: env.SMTP_SECURE,
       auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
     })
-    console.log('[Mail] SMTP configurado ✅')
+    console.log('[Mail] SMTP configurado')
   }
   return transporter
 }

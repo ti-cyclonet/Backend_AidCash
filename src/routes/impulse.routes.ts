@@ -128,7 +128,7 @@ router.get('/top-consumos', async (req: Request, res: Response): Promise<void> =
 
     // Se agrupa en memoria por nombre NORMALIZADO, no con groupBy de Prisma
     // por el nombre crudo: el mismo consumo se guardaba con variantes
-    // ("InDriver", "InDriver [Transporte]", "🐜 indriver") y cada una salía
+    // ("InDriver", "InDriver [Transporte]", "indriver") y cada una salía
     // como un ítem aparte — el top mostraba $50.000 en InDriver cuando la
     // suma real de todas sus variantes era mucho mayor.
     const expenses = await prisma.impulseExpense.findMany({ where, select: { nombre: true, monto: true } })
@@ -245,7 +245,7 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
     const alertaCategoria = budgetCategoryId ? await alertaTrasGasto(userId, budgetCategoryId, monto) : null
     if (alertaCategoria) {
       sendPushToUser(userId, {
-        title: alertaCategoria.nivel === 'excedido' ? `🚨 Te pasaste en ${alertaCategoria.categoria}` : `⚠️ Vas en el ${alertaCategoria.porcentaje}% de ${alertaCategoria.categoria}`,
+        title: alertaCategoria.nivel === 'excedido' ? `Te pasaste en ${alertaCategoria.categoria}` : `Vas en el ${alertaCategoria.porcentaje}% de ${alertaCategoria.categoria}`,
         body: `Llevas $${Math.round(alertaCategoria.gastado).toLocaleString('es-CO')} de $${Math.round(alertaCategoria.limite).toLocaleString('es-CO')} ${alertaCategoria.frecuenciaLimite === 'quincenal' ? 'esta quincena' : 'este mes'}.`,
         tag: `categoria-${alertaCategoria.categoryId}`,
         url: '/gestion',

@@ -49,7 +49,7 @@ function isDueToday(today: number, days: number[]): boolean {
 
 async function notifyAutoPaySkipped(userId: string, nombre: string, monto: number) {
   await avisar(userId, {
-    title: '⚠️ No se pudo cobrar automáticamente',
+    title: 'No se pudo cobrar automáticamente',
     body: `"${nombre}" vence hoy ($${monto.toLocaleString('es-CO')}) pero tu disponible no alcanza. Págala a mano cuando puedas.`,
     tag: 'auto-pay-skipped',
     url: '/obligaciones',

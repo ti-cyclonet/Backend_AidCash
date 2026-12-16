@@ -80,18 +80,18 @@ export async function runMissionReminders(momento: Momento, now: Date = new Date
     if (momento === 'manana') {
       if (e.pendientes > 0) {
         aviso = {
-          title: '🎯 Tus misiones de hoy te esperan',
-          body: `${nombre}, tienes ${e.pendientes} misión${e.pendientes === 1 ? '' : 'es'} y un cofre sorpresa esperándote. Tu jardín lo agradece 🌱`,
+          title: 'Tus misiones de hoy te esperan',
+          body: `${nombre}, tienes ${e.pendientes} misión${e.pendientes === 1? '': 'es'} y un cofre sorpresa esperándote. Tu jardín lo agradece`,
         }
       }
     } else if (e.porReclamar > 0) {
       aviso = {
-        title: `🎁 Tienes ${e.porReclamar} cofre${e.porReclamar === 1 ? '' : 's'} sin abrir`,
+        title: `Tienes ${e.porReclamar} cofre${e.porReclamar === 1? '': 's'} sin abrir`,
         body: 'Completaste misiones hoy — entra a reclamar tu recompensa antes de medianoche.',
       }
     } else if (e.pendientes > 0 && u.streakActual > 0 && u.streakUltimoCheck?.toISOString().slice(0, 10) !== hoyLocal) {
       aviso = {
-        title: `🔥 No pierdas tu racha de ${u.streakActual} día${u.streakActual === 1 ? '' : 's'}`,
+        title: `No pierdas tu racha de ${u.streakActual} día${u.streakActual === 1? '': 's'}`,
         body: 'Entra hoy a Kiri y tu racha sigue viva.',
       }
     }
@@ -133,7 +133,7 @@ export async function runExpenseReminders(now: Date = new Date(), soloUsuarios?:
   for (const u of candidatos) {
     if (excluir.has(u.id)) continue
     await avisar(u.id, {
-      title: '📝 ¿Registraste tus gastos de hoy?',
+      title: '¿Registraste tus gastos de hoy?',
       body: `${u.nombre.split(' ')[0]}, anota lo que gastaste hoy aunque sea poco: así tu presupuesto y tu jardín muestran la realidad.`,
       tag: 'registrar-gastos',
       tipo: 'registrar-gastos',

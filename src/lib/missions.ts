@@ -256,7 +256,7 @@ export async function recordDailyStreak(userId: string): Promise<void> {
 
     if (salvados > 0) {
       avisar(userId, {
-        title: salvados === 1 ? '🦋 Un capullo salvó tu racha' : `🦋 ${salvados} capullos salvaron tu racha`,
+        title: salvados === 1 ? 'Un capullo salvó tu racha' : `${salvados} capullos salvaron tu racha`,
         body: `Se abrió${salvados === 1 ? '' : 'n'} en tu árbol y tu racha sigue: ${newStreak} días. ¡Qué bueno verte!`,
         tag: 'capullo', url: '/jardin', tipo: 'capullo',
       }).catch(() => {})
