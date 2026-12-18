@@ -239,7 +239,7 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
   const enCeros = esLinea && nuevoSaldo <= 0
   const disponible = esLinea ? cupoDisponible(existing.cupoTotal != null ? Number(existing.cupoTotal) : null, nuevoSaldo) : null
   sendPushToUser(userId, {
-    title: nuevoEstado === 'saldada' ? '🎉 ¡Deuda liquidada!' : enCeros ? `💳 ¡${debtName} en ceros!` : '✅ Pago registrado',
+    title: nuevoEstado === 'saldada' ? '¡Deuda liquidada!' : enCeros ? `¡${debtName} en ceros!` : 'Pago registrado',
     body: nuevoEstado === 'saldada'
       ? `¡Felicidades! Terminaste de pagar "${debtName}".`
       : enCeros

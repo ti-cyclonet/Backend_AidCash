@@ -10,7 +10,7 @@
  *    cuota suelta ya no da monedas). Si ese ahorro o pago se elimina el mismo
  *    día, las monedas se revierten.
  *  - Saldar una deuda: +40 y un cofre común, una sola vez por deuda.
- *  - Semana del plan lograda: +5 (lib/plan-semanal.ts).
+ *  - Semana del plan lograda: +15 (lib/plan-semanal.ts).
  *  - Subir de nivel: un cofre raro por nivel (desde el nivel que tenía al
  *    estrenar la economía: no hay cofres retroactivos).
  *  - Regar, sacudir y cosechar dan solo XP (lib/jardin-juego.ts), nunca monedas.
@@ -80,7 +80,7 @@ export const ABONOS = {
   obligaciones: { monedas: 20 },
   deuda: { monedas: 40 },
   // Plan semanal: semana lograda (lib/plan-semanal.ts)
-  semana: { monedas: 5, xp: 20, rachaCofre: 4 },
+  semana: { monedas: 15, xp: 20, rachaCofre: 4 },
   // Invita y gana: por cada amigo que ya usa Kiri (lib/referidos.ts)
   amigo: { monedas: 150 },
 } as const
@@ -343,7 +343,7 @@ export async function darCofreMensual(userId: string): Promise<TipoCofre | null>
   if (r.count === 0) return null
   await sinFallar('aviso cofre mensual', async () => {
     const { avisar } = await import('./push.js')
-    await avisar(userId, { title: `🎁 Llegó tu cofre ${NOMBRE_COFRE[tipo]} del mes`, body: `Es de ${plan.planName}. Ábrelo en tu isla del Jardín.`, tag: 'cofre-mensual', url: '/jardin', tipo: 'cofre-mensual' })
+    await avisar(userId, { title: `Llegó tu cofre ${NOMBRE_COFRE[tipo]} del mes`, body: `Es de ${plan.planName}. Ábrelo en tu isla del Jardín.`, tag: 'cofre-mensual', url: '/jardin', tipo: 'cofre-mensual' })
   })
   return tipo
 }

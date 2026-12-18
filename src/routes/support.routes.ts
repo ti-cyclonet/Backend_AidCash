@@ -44,14 +44,14 @@ router.post('/', validate(createSupportSchema), async (req: Request, res: Respon
     const plan = await resolverPlan(userId)
     const prioritario = plan.features.prioritySupport === true
     const html = `
-      ${prioritario ? '<p style="background:#fef3c7;padding:8px 12px;border-radius:8px"><strong>⭐ Cliente KIRI PRO — atención prioritaria</strong></p>' : ''}
-      <h2>Nuevo ticket de soporte — Kiri Finance</h2>
-      <p><strong>Plan:</strong> ${plan.planName}</p>
-      <p><strong>De:</strong> ${user?.nombre ?? 'Usuario'} (${user?.correo ?? 'sin correo'})</p>
-      <p><strong>Título:</strong> ${titulo}</p>
-      <p><strong>Descripción:</strong></p>
-      <p>${descripcion.replace(/\n/g, '<br>')}</p>
-      ${imagenes.length > 0 ? `<p><strong>Adjuntos:</strong> ${imagenes.length} imagen${imagenes.length > 1 ? 'es' : ''}</p>` : ''}
+ ${prioritario? '<p style="background:#fef3c7;padding:8px 12px;border-radius:8px"><strong> Cliente KIRI PRO — atención prioritaria</strong></p>': ''}
+ <h2>Nuevo ticket de soporte — Kiri Finance</h2>
+ <p><strong>Plan:</strong> ${plan.planName}</p>
+ <p><strong>De:</strong> ${user?.nombre?? 'Usuario'} (${user?.correo?? 'sin correo'})</p>
+ <p><strong>Título:</strong> ${titulo}</p>
+ <p><strong>Descripción:</strong></p>
+ <p>${descripcion.replace(/\n/g, '<br>')}</p>
+ ${imagenes.length > 0? `<p><strong>Adjuntos:</strong> ${imagenes.length} imagen${imagenes.length > 1 ? 'es' : ''}</p>` : ''}
     `
 
     const sent = await sendMail({

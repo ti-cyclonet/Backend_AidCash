@@ -26,7 +26,7 @@ router.use(authMiddleware)
 
 const categoriaSchema = z.object({
   nombre: z.string().trim().min(1).max(40),
-  icono: z.string().min(1).max(8).optional(),
+  icono: z.string().min(1).max(20).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   montoLimite: z.number().min(0),
 }).strict()
@@ -55,9 +55,9 @@ router.post('/categorias', validate(categoriaSchema), requireHogar, async (req: 
     if (!hogar) { res.status(403).json({ error: 'Conéctate con tu pareja en Social para usar el presupuesto del hogar' }); return }
     const { nombre, icono, color, montoLimite } = req.body as z.infer<typeof categoriaSchema>
     const cat = await prisma.sharedBudgetCategory.create({
-      data: { connectionId: hogar.connectionId, nombre, icono: icono ?? '🏠', color: color ?? '#10b981', montoLimite, createdById: userId },
+      data: { connectionId: hogar.connectionId, nombre, icono: icono ?? 'home', color: color ?? '#10b981', montoLimite, createdById: userId },
     })
-    const titulo = `${cat.icono} ${hogar.yo.nombre.split(' ')[0]} creó "${nombre}" en el hogar`
+    const titulo = `${hogar.yo.nombre.split(' ')[0]} creó "${nombre}" en el hogar`
     const detalle = `Presupuesto de ${fmt(montoLimite)} ${hogar.periodo === 'quincenal' ? 'por quincena' : 'al mes'}. Ya pueden registrar sus gastos ahí.`
     emitToUser(hogar.pareja.id, SOCKET_EVENTS.HOGAR_GASTO, { message: titulo, detalle, route: '/social' })
     sendPushToUser(hogar.pareja.id, { title: titulo, body: detalle, tag: 'hogar-categoria', url: '/social' }).catch(() => {})
@@ -97,7 +97,7 @@ router.patch('/periodo', validate(periodoSchema), async (req: Request, res: Resp
       }
     })
 
-    const titulo = `🗓️ ${hogar.yo.nombre.split(' ')[0]} cambió el presupuesto del hogar a ${periodo}`
+    const titulo = `${hogar.yo.nombre.split(' ')[0]} cambió el presupuesto del hogar a ${periodo}`
     const detalle = periodo === 'quincenal'
       ? `Ahora cada tope es por quincena (1–15 y 16–fin de mes)${convertirTopes ? ' y quedó en la mitad' : ''}.`
       : `Ahora cada tope es por mes${convertirTopes ? ' y quedó en el doble' : ''}.`

@@ -19,27 +19,27 @@ async function main() {
     assert.ok(p)
     assert.equal(p!.disponible, 500_000)
     assert.deepEqual(p!.semanas.map(s => s.dias), [8, 7])
-    assert.equal(p!.semanas[0].meta, 266_667)
-    assert.equal(p!.semanas[1].meta, 233_333)
+    assert.equal(p!.semanas[0].meta, 250_000, 'la mitad para cada semana')
+    assert.equal(p!.semanas[1].meta, 250_000)
     assert.equal(p!.semanas[0].estado, 'actual')
     console.log('  ok metas iniciales', p!.semanas.map(s => s.meta))
 
     await gasto(100_000, '2026-11-17')
     await prisma.user.update({ where: { id: u.id }, data: { cashBalance: 900_000 } })
     p = await planSemanal(u.id, 300_000, at('2026-11-18'))
-    assert.equal(p!.semanas[0].meta, 266_667, 'la meta de la semana en curso no cambia')
+    assert.equal(p!.semanas[0].meta, 250_000, 'gastar no baja la meta de la semana en curso')
     assert.equal(p!.semanas[0].gastado, 100_000)
-    assert.equal(p!.semanas[1].meta, 253_333, 'la semana 2 se recalcula con lo que queda')
-    console.log('  ok meta congelada y semana 2 recalculada', p!.semanas[1].meta, 'hoy puedes', p!.hoyPuedes)
+    assert.equal(p!.semanas[1].meta, 270_000, 'la semana 2 se recalcula con lo que queda (el ahorro sugerido baja con el saldo)')
+    console.log('  ok meta estable al gastar y semana 2 recalculada', p!.semanas[1].meta, 'hoy puedes', p!.hoyPuedes)
 
     p = await planSemanal(u.id, 300_000, at('2026-11-24'))
     assert.equal(p!.semanas[0].estado, 'lograda')
-    assert.equal(p!.semanas[0].monedas, 5)
+    assert.equal(p!.semanas[0].monedas, 15)
     assert.equal(p!.semanas[1].estado, 'actual')
     assert.equal(p!.semanas[1].meta, 420_000, 'lo no gastado pasa a la semana siguiente')
     await planSemanal(u.id, 300_000, at('2026-11-25'))
     let yo = await prisma.user.findUnique({ where: { id: u.id }, select: { monedas: true, xpFromJardin: true } })
-    assert.equal(yo!.monedas, 5, 'las monedas no se pagan dos veces'); assert.equal(yo!.xpFromJardin, 20)
+    assert.equal(yo!.monedas, 15, 'las monedas no se pagan dos veces'); assert.equal(yo!.xpFromJardin, 20)
     console.log('  ok semana 1 lograda: +5 monedas y +20 XP, una sola vez')
 
     await gasto(500_000, '2026-11-25')
@@ -48,7 +48,7 @@ async function main() {
     const s2 = await prisma.semanaPlan.findFirst({ where: { userId: u.id, periodo: '2026-11-15', indice: 2 } })
     assert.equal(s2!.estado, 'fallida'); assert.equal(Number(s2!.gastado), 500_000)
     yo = await prisma.user.findUnique({ where: { id: u.id }, select: { monedas: true } })
-    assert.equal(yo!.monedas, 5)
+    assert.equal(yo!.monedas, 15)
     assert.equal(p!.racha, 0)
     console.log('  ok semana 2 fallida (gastó 500.000 de 420.000), sin monedas; periodo nuevo', p!.periodo, p!.semanas.map(s => `${s.estado}:${s.meta}`))
 
@@ -81,8 +81,23 @@ async function main() {
     const s1 = p!.semanas.find(s => s.estado === 'actual')!
     assert.equal(p!.disponible, 0)
     assert.ok(s1.meta < 570_100, `meta ${s1.meta} no puede ser lo gastado`)
-    assert.equal(s1.meta, 65_000) // saldo al empezar 700.000 − 465.000 → ahorro 105.000 → libre 130.000 × 8/16 (periodo 30 dic–14 ene)
+    assert.equal(s1.meta, 65_000) // saldo al empezar 700.000 − 465.000 → ahorro 105.000 → libre 130.000 / 2 semanas (periodo 30 dic–14 ene)
     console.log('  ok sobrecargado: meta', s1.meta, 'con 570.100 gastados → consejos', p!.consejos.map(c => c.tipo))
+
+    // El caso del reporte: la app pidió el plan antes de cargar las obligaciones
+    // (0) y la semana 1 se quedó con todo el saldo. Con las obligaciones reales
+    // la meta baja y las dos semanas quedan iguales.
+    await prisma.semanaPlan.deleteMany({ where: { userId: u.id } })
+    await prisma.impulseExpense.deleteMany({ where: { userId: u.id } })
+    await prisma.user.update({ where: { id: u.id }, data: { cashBalance: 2_000_000 } })
+    p = await planSemanal(u.id, 0, at('2027-01-16'))
+    const sinObligaciones = p!.semanas[0].meta
+    p = await planSemanal(u.id, 1_200_000, at('2027-01-16', 13))
+    assert.ok(p!.semanas[0].meta < sinObligaciones, 'con las obligaciones reales la meta baja')
+    assert.equal(p!.semanas[0].meta, p!.semanas[1].meta, 'mitad y mitad')
+    p = await planSemanal(u.id, 2_500_000, at('2027-01-16', 14))
+    assert.deepEqual(p!.semanas.map(s => s.meta), [0, 0], 'si las obligaciones se comen el saldo, no hay para gastar')
+    console.log('  ok obligaciones tardías: meta', sinObligaciones, '→ mitades', '→ 0 sobrecargado')
   } finally {
     await prisma.user.delete({ where: { id: u.id } })
     await prisma.$disconnect()

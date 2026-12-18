@@ -201,15 +201,15 @@ async function bootstrap() {
   // net.core.somaxconn.
   httpServer.listen({ port: Number(env.PORT), backlog: 2048 }, () => {
     console.log(`
-🌱 Kiri Finance Backend
+ Kiri Finance Backend
 ━━━━━━━━━━━━━━━━━━━━━━━━━
-  Puerto:      ${env.PORT}
-  Entorno:     ${env.NODE_ENV}
-  Frontend:    ${env.FRONTEND_URL}
-  Health:      http://localhost:${env.PORT}/api/health
-  Socket.io:   ✅ activo
+ Puerto: ${env.PORT}
+ Entorno: ${env.NODE_ENV}
+ Frontend: ${env.FRONTEND_URL}
+ Health: http://localhost:${env.PORT}/api/health
+ Socket.io: activo
 ━━━━━━━━━━━━━━━━━━━━━━━━━
-    `)
+ `)
   })
 }
 
@@ -223,7 +223,7 @@ function gracefulShutdown(signal: string) {
   console.log(`\n[${signal}] Cerrando servidor...`)
   closeSocket()
   httpServer.close(() => {
-    console.log('✅ Servidor cerrado limpiamente')
+    console.log('Servidor cerrado limpiamente')
     process.exit(0)
   })
   // Forzar cierre si tarda más de 5s

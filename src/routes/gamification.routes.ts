@@ -162,6 +162,50 @@ router.post('/badges', validate(addBadgeSchema), async (req: Request, res: Respo
   }
 })
 
+// ─── POST /gamification/badges/tarjeta ─────────────────────────────────────────
+// Hasta 3 insignias ganadas para mostrar en la tarjeta de Social, en orden.
+// Las de racha se reconocen también por la mejor racha (por si el registro
+// de la insignia no alcanzó a guardarse).
+
+const RACHA_MINIMA: Record<string, number> = {
+  primer_periodo: 1, dos_periodos: 3, racha_5: 5, tres_periodos: 7, racha_10: 10, cuatro_periodos: 14,
+  racha_21: 21, seis_periodos: 30, racha_50: 50, racha_60: 60, doce_periodos: 100, racha_150: 150,
+  racha_200: 200, racha_365: 365,
+}
+
+router.post('/badges/tarjeta', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId
+    const ids = Array.isArray(req.body?.ids) ? [...new Set((req.body.ids as unknown[]).filter((x): x is string => typeof x === 'string'))] : null
+    if (!ids || ids.length > 3) { res.status(400).json({ error: 'Elige hasta 3 insignias' }); return }
+
+    const [tiene, u] = await Promise.all([
+      prisma.userBadge.findMany({ where: { userId, badgeId: { in: ids } }, select: { badgeId: true } }),
+      prisma.user.findUnique({ where: { id: userId }, select: { streakMejor: true, streakActual: true } }),
+    ])
+    const mejor = Math.max(u?.streakMejor ?? 0, u?.streakActual ?? 0)
+    const propias = new Set(tiene.map(b => b.badgeId))
+    for (const id of ids) {
+      if (propias.has(id)) continue
+      if (RACHA_MINIMA[id] && mejor >= RACHA_MINIMA[id]) continue
+      res.status(403).json({ error: 'Solo puedes mostrar insignias que ya ganaste' }); return
+    }
+
+    await prisma.$transaction([
+      prisma.userBadge.updateMany({ where: { userId, enTarjeta: { not: null } }, data: { enTarjeta: null } }),
+      ...ids.map((badgeId, i) => prisma.userBadge.upsert({
+        where: { userId_badgeId: { userId, badgeId } },
+        create: { userId, badgeId, enTarjeta: i + 1 },
+        update: { enTarjeta: i + 1 },
+      })),
+    ])
+    res.json({ tarjeta: ids })
+  } catch (error) {
+    console.error('[BadgesTarjeta]', error)
+    res.status(500).json({ error: 'No se pudieron guardar las insignias' })
+  }
+})
+
 // ─── GET /gamification/badges ─────────────────────────────────────────────────
 
 router.get('/badges', async (req: Request, res: Response): Promise<void> => {
@@ -177,6 +221,30 @@ router.get('/badges', async (req: Request, res: Response): Promise<void> => {
   } catch (error) {
     console.error('[GetBadges]', error)
     res.status(500).json({ error: 'Error al obtener insignias' })
+  }
+})
+
+// ─── Monedas ganadas (para el aviso en pantalla) ──────────────────────────────
+// La app guarda hasta cuándo ya mostró el aviso y pregunta por lo nuevo. Solo
+// lo que se GANA: compras, regalos, reversos y lo que sale de un cofre (ese
+// tiene su propia animación) no cuentan.
+
+const MOTIVOS_GANADOS = ['ahorro', 'obligaciones', 'deuda', 'semana', 'amigo', 'plan']
+
+router.get('/monedas/ganadas', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ahora = new Date()
+    const desde = new Date(String(req.query.desde ?? ''))
+    if (Number.isNaN(desde.getTime())) { res.json({ ahora: ahora.toISOString(), ganadas: [] }); return }
+    const filas = await prisma.coinLedger.findMany({
+      where: { userId: req.user!.userId, delta: { gt: 0 }, motivo: { in: MOTIVOS_GANADOS }, createdAt: { gt: desde, lte: ahora } },
+      orderBy: { createdAt: 'asc' }, take: 20,
+      select: { id: true, delta: true, motivo: true, detalle: true, createdAt: true },
+    })
+    res.json({ ahora: ahora.toISOString(), ganadas: filas })
+  } catch (error) {
+    console.error('[Monedas:ganadas]', error)
+    res.status(500).json({ error: 'No se pudieron cargar tus monedas' })
   }
 })
 

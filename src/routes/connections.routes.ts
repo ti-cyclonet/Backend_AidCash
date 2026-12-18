@@ -327,7 +327,13 @@ router.get('/:id/shared', async (req: Request, res: Response): Promise<void> => 
       orderBy: { createdAt: 'desc' },
     })
 
+    // Insignias que la otra persona eligió mostrar en su tarjeta (máximo 3)
+    const insignias = await prisma.userBadge.findMany({
+      where: { userId: peerId, enTarjeta: { not: null } }, orderBy: { enTarjeta: 'asc' }, take: 3, select: { badgeId: true },
+    })
+
     res.json({
+      insignias: insignias.map(b => b.badgeId),
       connection: {
         id: conn.id, role: conn.role, createdAt: conn.createdAt,
         pendingRole: conn.pendingRole, roleChangeRequestedBy: conn.roleChangeRequestedBy,

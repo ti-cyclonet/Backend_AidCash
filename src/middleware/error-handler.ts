@@ -36,7 +36,7 @@ export function errorHandler(
     return
   }
 
-  console.error('❌ Error no manejado:', err)
+  console.error('Error no manejado:', err)
 
   res.status(500).json({
     error: env.NODE_ENV === 'production'

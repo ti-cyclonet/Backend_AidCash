@@ -36,9 +36,9 @@ export async function runExternalLoanReminders(now: Date = new Date()): Promise<
     const d = diasHasta(l.fechaCompromiso!, now)
     const monto = `$${Math.round(Number(l.saldoPendiente)).toLocaleString('es-CO')}`
     let payload: { title: string; body: string } | null = null
-    if (d === 1) payload = { title: `💸 Mañana ${l.persona} te paga`, body: `Quedó de pagarte ${monto} mañana.` }
-    else if (d === 0) payload = { title: `💸 Hoy ${l.persona} te paga ${monto}`, body: 'Si ya te pagó, regístralo en Kiri. Si no, puedes recordarle por WhatsApp.' }
-    else if (d < 0 && (d === -1 || -d % 7 === 0)) payload = { title: `⏰ ${l.persona} te debe ${monto}`, body: `Lleva ${-d} día${d === -1 ? '' : 's'} de retraso. Recuérdale desde Kiri con un toque.` }
+    if (d === 1) payload = { title: `Mañana ${l.persona} te paga`, body: `Quedó de pagarte ${monto} mañana.` }
+    else if (d === 0) payload = { title: `Hoy ${l.persona} te paga ${monto}`, body: 'Si ya te pagó, regístralo en Kiri. Si no, puedes recordarle por WhatsApp.' }
+    else if (d < 0 && (d === -1 || -d % 7 === 0)) payload = { title: `${l.persona} te debe ${monto}`, body: `Lleva ${-d} día${d === -1 ? '' : 's'} de retraso. Recuérdale desde Kiri con un toque.` }
     if (!payload) continue
     await avisar(l.userId, { ...payload, tag: `me-deben-${l.persona}`, url: '/obligaciones?tab=me_deben' }).catch(() => {})
     enviados++
@@ -72,13 +72,13 @@ export async function runSocialLoanReminders(now: Date = new Date(), soloLoans?:
     let aQuienDebe: { title: string; body: string } | null = null
     let aQuienPresto: { title: string; body: string } | null = null
     if (d === 1) {
-      aQuienDebe = { title: `💸 Mañana le pagas a ${lender}`, body: `Quedaste de pagarle ${monto}${cual} mañana. Regístralo en Social cuando lo hagas.` }
+      aQuienDebe = { title: `Mañana le pagas a ${lender}`, body: `Quedaste de pagarle ${monto}${cual} mañana. Regístralo en Social cuando lo hagas.` }
     } else if (d === 0) {
-      aQuienDebe = { title: `💸 Hoy le pagas ${monto} a ${lender}`, body: `${cual ? `Es la${cual.replace(' (', ' ').replace(')', '')}. ` : ''}Cuando le pagues, registra el abono en Social para que lo confirme.` }
-      aQuienPresto = { title: `💸 Hoy ${borrower} te paga ${monto}`, body: `${cual ? `Es la${cual.replace(' (', ' ').replace(')', '')}. ` : ''}Cuando te pague, confirma el abono en Social.` }
+      aQuienDebe = { title: `Hoy le pagas ${monto} a ${lender}`, body: `${cual ? `Es la${cual.replace(' (', ' ').replace(')', '')}. ` : ''}Cuando le pagues, registra el abono en Social para que lo confirme.` }
+      aQuienPresto = { title: `Hoy ${borrower} te paga ${monto}`, body: `${cual ? `Es la${cual.replace(' (', ' ').replace(')', '')}. ` : ''}Cuando te pague, confirma el abono en Social.` }
     } else if (d < 0 && (d === -1 || -d % 7 === 0)) {
-      aQuienDebe = { title: `⏰ Tu pago a ${lender} está atrasado`, body: `Llevas ${-d} día${d === -1 ? '' : 's'} de retraso con ${monto}${cual}. Si necesitas más plazo, cambia la fecha en Social.` }
-      aQuienPresto = { title: `⏰ ${borrower} te debe ${monto}`, body: `Lleva ${-d} día${d === -1 ? '' : 's'} de retraso con el préstamo.` }
+      aQuienDebe = { title: `Tu pago a ${lender} está atrasado`, body: `Llevas ${-d} día${d === -1 ? '' : 's'} de retraso con ${monto}${cual}. Si necesitas más plazo, cambia la fecha en Social.` }
+      aQuienPresto = { title: `${borrower} te debe ${monto}`, body: `Lleva ${-d} día${d === -1 ? '' : 's'} de retraso con el préstamo.` }
     }
     if (aQuienDebe) { await avisar(l.borrowerId, { ...aQuienDebe, tag: `loan-${l.id}`, tipo: 'prestamo-recordatorio', url: '/social' }).catch(() => {}); enviados++ }
     if (aQuienPresto) { await avisar(l.lenderId, { ...aQuienPresto, tag: `loan-${l.id}`, tipo: 'prestamo-recordatorio', url: '/social' }).catch(() => {}); enviados++ }

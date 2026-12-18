@@ -143,13 +143,13 @@ export async function avisarGastoHogar(userId: string, sharedCategoryId: string,
     : limite > 0 && antes < limite * 0.8 && gastado >= limite * 0.8 ? 'alerta' : null
   const quien = hogar.yo.nombre.split(' ')[0]
 
-  const titulo = `${cat.icono} ${quien} gastó ${fmt(monto)} en ${cat.nombre}`
+  const titulo = `${quien} gastó ${fmt(monto)} en ${cat.nombre}`
   const detalle = `"${nombreGasto}" · llevan ${fmt(gastado)} de ${fmt(limite)} ${cuando} (${pct}%).`
   emitToUser(hogar.pareja.id, SOCKET_EVENTS.HOGAR_GASTO, { message: titulo, detalle, route: '/social', categoriaId: cat.id })
   sendPushToUser(hogar.pareja.id, { title: titulo, body: detalle, tag: `hogar-${cat.id}`, url: '/social' }).catch(() => {})
 
   if (cruzo) {
-    const t = cruzo === 'excedido' ? `🚨 Se pasaron en ${cat.nombre}` : `⚠️ Van en el ${pct}% de ${cat.nombre}`
+    const t = cruzo === 'excedido' ? `Se pasaron en ${cat.nombre}` : `Van en el ${pct}% de ${cat.nombre}`
     const b = `Llevan ${fmt(gastado)} de ${fmt(limite)} en el presupuesto del hogar ${cuando}.`
     for (const uid of [hogar.yo.id, hogar.pareja.id]) {
       emitToUser(uid, SOCKET_EVENTS.HOGAR_GASTO, { message: t, detalle: b, route: '/social', categoriaId: cat.id })

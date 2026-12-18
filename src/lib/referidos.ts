@@ -317,7 +317,7 @@ export async function darPruebaInvitado(inviteeId: string, nombreQuienInvita?: s
   await prisma.userCosmetic.createMany({ data: [{ userId: inviteeId, tipo: ARBOL_INVITADO.tipo, clave: ARBOL_INVITADO.clave, origen: 'invitado' }], skipDuplicates: true })
   avisarReferido(
     inviteeId,
-    `🌸 Te regalaron el árbol ${ARBOL_INVITADO.nombre}`,
+    `Te regalaron el árbol ${ARBOL_INVITADO.nombre}`,
     `${nombreQuienInvita ? `Por llegar con el enlace de ${nombreQuienInvita}. ` : ''}Ya es tuyo: póntelo en la tienda del jardín, en Árboles. Registra tus primeros movimientos y los dos ganan más mensajes con Kiri Coach.`,
     '/jardin',
   )
@@ -366,7 +366,7 @@ async function activar(userId: string, nombre: string, inviterId: string): Promi
 
   if (await reservarPremio(userId, 'bono_activacion', `${bono} de Kiri Coach`)) {
     await darBonoIA(userId, BONO_ACTIVACION, 'activacion')
-    avisarReferido(userId, `🎉 Ganaste ${bono} de Kiri Coach`, `Por empezar a usar Kiri con el enlace de ${inviter?.nombre ?? 'tu amigo'}. ${inviter?.nombre ?? 'Tu amigo'} también ganó.`, '/mi-plan')
+    avisarReferido(userId, `Ganaste ${bono} de Kiri Coach`, `Por empezar a usar Kiri con el enlace de ${inviter?.nombre ?? 'tu amigo'}. ${inviter?.nombre ?? 'Tu amigo'} también ganó.`, '/mi-plan')
   }
   if (await reservarPremio(inviterId, `activacion:${userId}`, `${bono} de Kiri Coach, +${ABONOS.amigo.monedas} monedas, un cofre raro y ${CAPULLOS_POR_AMIGO} capullo`, { amigo: nombre })) {
     await darBonoIA(inviterId, BONO_ACTIVACION, 'activacion')
@@ -377,7 +377,7 @@ async function activar(userId: string, nombre: string, inviterId: string): Promi
     const c = await contarAmigos(inviterId)
     avisarReferido(
       inviterId,
-      `🌱 ${nombre} ya usa Kiri con tu enlace`,
+      `${nombre} ya usa Kiri con tu enlace`,
       `Te llevas +${ABONOS.amigo.monedas} monedas, un cofre raro, un capullo para tu racha y ${bono} de Kiri Coach${descuento ? `, y ${descuento}` : ''}. ${textoFalta(c)}`,
     )
   }
@@ -443,7 +443,7 @@ export async function premiarPagoDeReferido(userId: string): Promise<{ premiado:
   const { syncReferralMissions } = await import('./missions.js')
   await syncReferralMissions(inviterId)
   const c = await contarAmigos(inviterId)
-  avisarReferido(inviterId, `🎉 ${u.nombre} se suscribió a Kiri con tu enlace`, `Ganaste ${r.texto}. ${textoFalta(c)}`)
+  avisarReferido(inviterId, `${u.nombre} se suscribió a Kiri con tu enlace`, `Ganaste ${r.texto}. ${textoFalta(c)}`)
   await revisarNiveles(inviterId)
   return { premiado: true, inviterId, premio: r.texto }
 }
