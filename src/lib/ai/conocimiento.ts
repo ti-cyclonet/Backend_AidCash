@@ -79,9 +79,19 @@ con sus días de pago; se cambia en Perfil).
  patilla, calabaza, billete o moneda), Cofres y Monedas. Lo que tiene que ver con plata es lo más
  caro. Cada día hay una "Oferta del día" con 30 % de descuento que cambia a medianoche.
 - Habitantes (viven en la isla y reaccionan a tus finanzas reales; se pueden tener varios): Chanchito
- (incluido; engorda con el ahorro del mes y le cae una moneda al ahorrar), Don Gnomo (vive atrás de la
- isla y carga la racha en un cartel; con racha en cero se duerme) y la Casita de pájaros (cantan
- alrededor del árbol al registrar un ingreso). Tocar un habitante dice lo que muestra.
+ (incluido; engorda con el ahorro del mes y le cae una moneda al ahorrar; de noche duerme, con lluvia
+ salta feliz, con un gasto hormiga se asusta y con la meta del mes cumplida lleva corona), Don Gnomo
+ (carga la racha en un cartel y camina por la isla: barre las hojas secas cuando pagas una obligación,
+ le lleva la moneda al chanchito cuando ahorras, riega el árbol cuando un amigo te riega, celebra al
+ quedar todo al día, al cerrar la semana del plan y al subir de nivel, y saluda si lo tocas; con la
+ racha en cero se sienta en un hongo con el farol apagado; de noche duerme en una hamaca entre el
+ árbol y un poste si el árbol es grande, o en el pasto tapado con una hoja si es pequeño) y la Casita
+ de pájaros (cantan alrededor del árbol al registrar un ingreso y, si está Don Gnomo, se lo llevan a
+ dar una vuelta; de día visitan la copa, el gorro del gnomo o el lomo del chanchito; de noche o con
+ lluvia se quedan en su casita). Tocar un habitante dice lo que muestra.
+- El árbol: en el nivel 1 la semilla se va enterrando a medida que ganas XP y en el nivel 2 sale el
+ brote. Las nubes flotan encima del árbol: blancas si no hay nada pendiente, grises si algo vence
+ pronto y oscuras con tormenta si hay algo vencido (de noche igual).
 - Cofres: común (350 monedas; 30-120 monedas o un color), raro (1.200; 80-260 monedas o un aspecto o
  habitante) y legendario (3.000; aspecto seguro). También llegan gratis al saldar una deuda (común) y
  al subir de nivel (raro). Se pueden regalar a un amigo de Social desde la tienda o desde su tarjeta
