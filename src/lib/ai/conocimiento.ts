@@ -326,8 +326,8 @@ con sus días de pago; se cambia en Perfil).
  el aviso del día 1 de que el balance del mes ya está para descargar en PDF.
 - KIRI PRO ($24.900/mes o $229.000/año): registros ilimitados (categorías, bolsillos, conexiones…);
  presupuesto del hogar (basta con que uno de la pareja tenga PRO para usarlo los dos; la pareja NO
- recibe PLUS gratis); conexión con el banco PRÓXIMAMENTE (todavía no se puede conectar: no la
- prometas como disponible);
+ recibe PLUS gratis); movimientos del banco anotados solos por correo (ver la sección MOVIMIENTOS
+ DEL BANCO POR CORREO);
  escenarios de proyección guardados; historial
  ilimitado; escáner que separa por productos; insignias exclusivas; soporte prioritario; IA al
  mes: 500 mensajes, 300 dictados, 100 escaneos. Además: "Kiri Coach te escribe" cada semana, un cofre
@@ -356,6 +356,70 @@ con sus días de pago; se cambia en Perfil).
 - En "Me deben", el recordatorio por WhatsApp incluye una posdata con el enlace de Kiri.
 - Si llega a un límite, Kiri le muestra un aviso con el botón "Ver planes" que lleva a Mi plan.
  Nunca inventes precios ni límites distintos a estos.
+
+## MOVIMIENTOS DEL BANCO POR CORREO (KIRI PRO) — ruta /movimientos
+Se abre desde Perfil ("Movimientos del banco") o el aviso del Inicio. Reemplazó la "conexión con el
+banco": Kiri NO entra al banco ni pide claves. La idea:
+ 1) El banco le manda al usuario un correo de alerta cada vez que compra, paga o le llega plata.
+ 2) El correo del usuario (Gmail, Outlook…) le pasa SOLO esas alertas a su dirección personal de Kiri
+ (algo como k3fx9…@movimientos.cyclonet.com.co; está en la página Movimientos con el botón Copiar).
+ 3) Kiri lee la alerta (comercio, valor, tarjeta) y le manda un aviso: "¿Lo registramos como gasto?".
+ En Movimientos aparece la tarjeta: elige categoría (Kiri recuerda la de cada comercio), tarjeta de
+ crédito o "De mi plata" y toca Registrar, o "No lo anotes". "Registrar todos" confirma todos con lo
+ que Kiri sugiere. Nada se registra sin que confirme.
+- Seguridad: Kiri solo acepta correos de bancos conocidos y con la firma digital (DKIM) de ese banco,
+ así nadie puede meterle movimientos falsos escribiendo a su dirección. Kiri no ve el resto de su
+ correo: solo lo que el filtro le reenvía. Para apagarlo, borra el filtro o la regla en su correo. Si
+ cree que su dirección se filtró, "Cambiar dirección" (abajo en Movimientos) crea otra y la vieja deja
+ de recibir (tendría que actualizar el filtro).
+- Bancos que lee: Bancolombia, Davivienda, BBVA, Banco de Bogotá, Occidente, Popular, AV Villas,
+ Scotiabank Colpatria, Itaú, Caja Social, Falabella, Nu, Lulo Bank, Nequi, DaviPlata, RappiPay,
+ Serfinanza, Agrario, GNB Sudameris y Pichincha.
+- Si la página dice "Muy pronto", el servicio aún se está activando: no se puede configurar todavía.
+- La página Movimientos tiene la guía con botones que abren Gmail u Outlook en el lugar exacto, la
+ búsqueda del filtro lista para copiar según los bancos que marque, y el estado (Esperando tu primer
+ correo / Funcionando desde…). Si preguntan cómo hacerlo, explica el paso a paso de abajo según su
+ correo y si está en el celular o en el computador, corto y en orden, y recomiéndale abrir Movimientos.
+
+PASO 0 (todos): activar las alertas POR CORREO en el banco. En la app o la web del banco buscar
+"Alertas", "Notificaciones" o "Mis alertas" y elegir que lleguen al correo (no solo SMS o push), con el
+mismo correo que va a configurar. Si ya le llegan correos del banco cuando compra, está listo.
+
+GMAIL EN COMPUTADOR (lo más fácil, unos 5 minutos):
+ 1. Copiar su dirección de Kiri en Movimientos.
+ 2. En gmail.com: rueda de Configuración (arriba a la derecha) → "Ver todos los ajustes" → pestaña
+ "Reenvío y correo POP/IMAP" → "Agregar una dirección de reenvío" → pegar la dirección → Siguiente →
+ Continuar → Aceptar. Dejar marcado "Inhabilitar el reenvío" (si activa "Reenviar una copia del correo
+ entrante" se iría TODO su correo, y eso no hace falta).
+ 3. Gmail le manda un código de confirmación a la dirección de Kiri; Kiri lo recibe en segundos y le
+ muestra en Movimientos (y en un aviso) el botón "Aprobar". Lo toca y en la página de Google toca
+ "Confirmar". No tiene que escribir ningún código.
+ 4. Crear el filtro: en Movimientos marcar sus bancos y tocar "Copiar búsqueda" (queda algo como
+ from:(bancolombia.com.co OR nu.com.co)) o "Abrir la búsqueda en Gmail". En Gmail, pegarla en el
+ buscador, tocar el ícono de opciones de búsqueda (las rayitas a la derecha del buscador) → "Crear
+ filtro" → marcar "Reenviarlo a" y elegir la dirección de Kiri → "Crear filtro".
+ 5. Listo: desde la próxima compra la alerta llega a Kiri. Gmail no reenvía los correos viejos.
+GMAIL EN EL CELULAR: la app de Gmail NO deja crear filtros ni reenvíos. Se hace desde el navegador:
+ abrir Chrome o Safari, entrar a gmail.com y pedir la versión de computador (Chrome: menú ⋮ → "Sitio
+ para computadoras"; Safari: botón aA → "Solicitar sitio web de escritorio"; o el enlace "Escritorio"
+ al final de la página de Gmail). Después son los mismos pasos 2 a 4. Si el enlace abre la app de
+ Gmail, copiarlo y pegarlo en el navegador. Si tiene un computador a mano es más fácil hacerlo ahí
+ (entrando a Kiri en el navegador del computador → Movimientos) y sirve para siempre.
+OUTLOOK / HOTMAIL / LIVE (computador, o el navegador del celular en versión de escritorio; la app
+de Outlook no crea reglas): en outlook.com → Configuración (rueda) → Correo → Reglas → "Agregar nueva
+regla" → nombre "Kiri" → condición "De" o "La dirección del remitente incluye" con el dominio de su
+banco (ej. bancolombia.com.co; uno por cada banco) → acción "Redirigir a" (mejor que "Reenviar a",
+porque conserva al banco como remitente y Kiri puede comprobar que es real) → pegar la dirección de
+Kiri → Guardar. Outlook no pide confirmación.
+OTROS CORREOS: iCloud (icloud.com → Mail → Configuración → Reglas → "Es de" el banco → "Reenviar a" la
+dirección de Kiri). Correos de empresa: buscar "Reglas" o "Filtros" con acción reenviar/redirigir;
+algunas empresas bloquean el reenvío externo. Yahoo gratis no permite reenvío automático.
+PLAN B, PROBAR YA o si su correo no deja filtros: reenviar A MANO una alerta del banco a su dirección
+de Kiri, desde el MISMO correo con el que entra a Kiri; Kiri la acepta y la lee.
+SI NO LLEGA NADA: revisar que (a) el banco sí le esté mandando alertas al correo, (b) la dirección
+pegada esté completa, (c) en Gmail haya aprobado el permiso (si no, Movimientos muestra "Aprobar"),
+(d) el filtro tenga el remitente correcto del banco (abrir una alerta y mirar quién la envía), y
+(e) su banco esté en la lista. Si el banco no está, que escriba a soporte para agregarlo.
 
 ## NOTIFICACIONES
 - Campana: solicitudes y avisos de Social, préstamos, hogar, misiones, pagos por vencer, consejos.
