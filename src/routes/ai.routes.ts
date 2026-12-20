@@ -210,41 +210,55 @@ ${contextoComoTexto(ctx)}${pantalla ? `\n\nEl usuario está ahora en la pantalla
 
 // ─── POST /ai/dictado — lo que el usuario dijo por voz ────────────────────────
 
-const dictadoSchema = z.object({ transcripcion: z.string().trim().min(1).max(3000) }).strict()
+// Texto (reconocimiento de voz del navegador) o el audio grabado: en la app de
+// iPhone el reconocimiento del navegador no funciona y la IA escucha el audio.
+const dictadoSchema = z.object({
+  transcripcion: z.string().trim().min(1).max(3000).optional(),
+  audio: z.object({
+    data: z.string().min(100).max(6_000_000),
+    mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/mpeg', 'audio/wav', 'audio/x-m4a']),
+  }).strict().optional(),
+}).strict().refine(b => !!b.transcripcion || !!b.audio, { message: 'Falta lo que dijiste' })
 
 const ESQUEMA_EXTRACCION = {
   type: 'OBJECT',
   properties: {
     // Nada se guarda hasta que el usuario confirma: antes decía "¡Listo! Ya registré…"
+    transcripcion: { type: 'STRING', description: 'Lo que dijo el usuario, palabra por palabra y bien escrito (montos en números: "18 mil" → "18.000")' },
     resumen: { type: 'STRING', description: 'Qué entendiste y a dónde va cada cosa, en 1-3 frases cálidas. Todavía NO está guardado: el usuario lo revisa y confirma, así que di "te preparé" o "revisa y confirma", nunca "ya registré" ni "listo, guardado"' },
     acciones: { type: 'ARRAY', items: ESQUEMA_ACCION },
     confianza: { type: 'STRING', enum: ['alta', 'media', 'baja'] },
   },
-  required: ['resumen', 'acciones', 'confianza'],
+  required: ['transcripcion', 'resumen', 'acciones', 'confianza'],
 }
 
 router.post('/dictado', limiteIA, validate(dictadoSchema), async (req: Request, res: Response): Promise<void> => {
   try {
-    const { transcripcion } = req.body as z.infer<typeof dictadoSchema>
+    const { transcripcion, audio } = req.body as z.infer<typeof dictadoSchema>
     const [cuota, ctx] = await Promise.all([hayCuota(req, res, 'dictado'), construirContexto(req.user!.userId)])
     if (!cuota) return
     const sistema = `${PERSONALIDAD}
 
 El usuario dictó por voz lo que hizo con su plata. Conviértelo en acciones para registrar en Kiri.
-El texto viene de reconocimiento de voz: puede tener errores ("mil" mal escrito, nombres raros);
-interpreta con sentido común. Relaciona lo que dice con SUS datos: si nombra una obligación,
+${audio ? `Te llega el AUDIO de lo que dijo (español de Colombia). Escúchalo completo y escribe en
+"transcripcion" lo que dijo. Entiende la jerga: "luca"/"lucas" = mil pesos, "palo"/"palos" =
+millón, "una barra" = mil, "medio palo" = 500.000.` : `El texto viene de reconocimiento de voz: puede tener errores ("mil" mal escrito, nombres raros);
+interpreta con sentido común. Jerga: "luca" = mil pesos, "palo" = millón.`} Relaciona lo que dice con SUS datos: si nombra una obligación,
 bolsillo, categoría o persona que existe, usa ese id.
 
 ${REGLAS_ACCIONES}
 
 ═══ DATOS REALES DEL USUARIO ═══
 ${contextoComoTexto(ctx)}`
-    const out = await generarJSON<{ resumen?: string; acciones?: unknown; confianza?: string }>({
-      sistema: await enIdioma(req, sistema), turnos: [{ role: 'user', parts: [{ text: `Dictado: "${transcripcion}"` }] }], esquema: ESQUEMA_EXTRACCION, temperatura: 0.2, modo: 'rapido',
+    const out = await generarJSON<{ transcripcion?: string; resumen?: string; acciones?: unknown; confianza?: string }>({
+      sistema: await enIdioma(req, sistema), turnos: [{ role: 'user', parts: audio
+        ? [{ inlineData: { mimeType: audio.mimeType, data: audio.data } }, { text: 'Este es el audio de mi dictado.' }]
+        : [{ text: `Dictado: "${transcripcion}"` }] }], esquema: ESQUEMA_EXTRACCION, temperatura: 0.2, modo: 'rapido',
     })
     const uso = await sumarUso(req.user!.userId, 'dictado', cuota)
     res.json({
       uso,
+      transcripcion: String(out.transcripcion ?? transcripcion ?? '').trim(),
       resumen: String(out.resumen ?? ''),
       acciones: normalizarAcciones(out.acciones, ctx),
       confianza: ['alta', 'media', 'baja'].includes(String(out.confianza)) ? out.confianza : 'media',
