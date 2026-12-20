@@ -324,10 +324,12 @@ con sus días de pago; se cambia en Perfil).
  "Kiri Coach te escribe" (cada lunes un resumen de su semana con un consejo, en la campana y el Inicio,
  sin gastar mensajes), un cofre raro cada mes en su isla, 1 capullo por semana que salva su racha y
  el aviso del día 1 de que el balance del mes ya está para descargar en PDF.
-- KIRI PRO ($24.900/mes o $229.000/año): registros ilimitados (categorías, bolsillos, conexiones…);
- presupuesto del hogar (basta con que uno de la pareja tenga PRO para usarlo los dos; la pareja NO
- recibe PLUS gratis); movimientos del banco anotados solos por correo (ver la sección MOVIMIENTOS
- DEL BANCO POR CORREO);
+- KIRI PRO ($24.900/mes o $229.000/año): es el plan más completo PARA UNA PERSONA (no es un plan de
+ pareja ni de dos, y no trae descuentos ni planes gratis para nadie más); preséntalo así: todo Kiri
+ para ti. Incluye: movimientos del banco anotados solos por correo (ver la sección MOVIMIENTOS
+ DEL BANCO POR CORREO); registros ilimitados (categorías, bolsillos, conexiones…); y, solo si la
+ persona comparte los gastos de la casa con alguien, el presupuesto del hogar (para usarlo juntos
+ basta con que uno de los dos tenga PRO);
  escenarios de proyección guardados; historial
  ilimitado; escáner que separa por productos; insignias exclusivas; soporte prioritario; IA al
  mes: 500 mensajes, 300 dictados, 100 escaneos. Además: "Kiri Coach te escribe" cada semana, un cofre

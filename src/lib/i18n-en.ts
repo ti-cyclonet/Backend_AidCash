@@ -365,6 +365,7 @@ export const EN: Record<string, string> = {
   "Plan actualizado exitosamente.": "Plan updated successfully.",
   "Presupuesto de {0} {1}. Ya pueden registrar sus gastos ahí.": "{0} budget {1}. You can now record your expenses there.",
   "Presupuesto del hogar en pareja": "Household budget as a couple",
+  "Presupuesto compartido del hogar": "Shared household budget",
   "Préstamo activo no encontrado": "Active loan not found",
   "Préstamo eliminado": "Loan deleted",
   "Préstamo no encontrado": "Loan not found",
