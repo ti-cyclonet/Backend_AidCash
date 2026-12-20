@@ -109,6 +109,10 @@ con sus días de pago; se cambia en Perfil).
  (vuelven el lunes, no se acumulan); KIRI BÁSICO no trae, pero cada amigo invitado que empieza a usar Kiri
  da 1 que se guarda. Si faltó más días de los que alcanzan los capullos, no se gasta ninguno y la racha
  vuelve a empezar. Se ven en la hoja de la racha y tocando un capullo del árbol.
+- Racha de Kiri (racha global): en Social → Conexiones hay un ranking con las rachas de TODA la
+ comunidad Kiri: podio con los 3 primeros, el top 10, tu puesto y cuántas personas cuidaron su árbol hoy.
+ Una racha cuenta si registraste algo hoy o ayer. De los demás solo se ve el primer nombre y la inicial
+ del apellido, sin foto. La "Racha entre amigos" (solo con tus conexiones tipo amigo) sigue más abajo.
 - Invitar amigos a Kiri ya no es una misión: está en Mi plan → Invita y gana.
 - Recordatorios de misiones pendientes a las 10:30 y 18:30, y a las 20:00 "¿Registraste tus gastos
  de hoy?".

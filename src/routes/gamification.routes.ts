@@ -6,6 +6,7 @@ import { validate } from '../middleware/validate.js'
 import { resolverPlan } from '../lib/planes.js'
 import { recordDailyStreak, recordJuegoAction, recordOnboardingAction, weekPeriodo } from '../lib/missions.js'
 import { estadoCapullos } from '../lib/capullos.js'
+import { rachaGlobal } from '../lib/racha-global.js'
 import { respuestaFuncion } from '../middleware/limit-enforcement.js'
 import { estadoJardin, cosecharFruto, sacudirArbol, regarArbol, premioToques } from '../lib/jardin-juego.js'
 import { estadoTienda, comprar, comprarCofre, regalarCofre, esTipoCofre, equipar, abrirCofre, cofresRegaladosPendientes, EconomiaError, TIPOS } from '../lib/economia.js'
@@ -203,6 +204,17 @@ router.post('/badges/tarjeta', async (req: Request, res: Response): Promise<void
   } catch (error) {
     console.error('[BadgesTarjeta]', error)
     res.status(500).json({ error: 'No se pudieron guardar las insignias' })
+  }
+})
+
+// ─── GET /gamification/racha-global — ranking de rachas de toda la comunidad ──
+
+router.get('/racha-global', async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json(await rachaGlobal(req.user!.userId))
+  } catch (error) {
+    console.error('[RachaGlobal]', error)
+    res.status(500).json({ error: 'No se pudo cargar la racha de Kiri' })
   }
 })
 
