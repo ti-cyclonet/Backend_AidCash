@@ -4,6 +4,7 @@
  *   npx tsx scripts/e2e-economia.test.ts
  */
 import 'dotenv/config'
+import { Prisma } from '@prisma/client'
 
 const results: boolean[] = []
 const check = (name: string, cond: unknown, extra: unknown = '') => { results.push(!!cond); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra !== '' ? '  → ' + (typeof extra === 'string' ? extra : JSON.stringify(extra)) : ''}`) }
@@ -18,8 +19,9 @@ async function main() {
   try {
     // ── Estado inicial ──
     let t = await eco.estadoTienda(id)
-    check('Arranca con 0 monedas y el chanchito en la isla', t.monedas === 0 && t.equipado.habitantes.join() === 'chanchito', t.equipado)
-    check('Catálogo con 3 habitantes; el chanchito viene incluido', t.catalogo.habitante?.length === 3 && t.catalogo.habitante.find(a => a.clave === 'chanchito')?.incluido === true)
+    check('Arranca con 0 monedas y sin habitantes (ya no viene el chanchito)', t.monedas === 0 && t.equipado.habitantes.length === 0, t.equipado)
+    const precios = Object.fromEntries((t.catalogo.habitante ?? []).map(a => [a.clave, a.precio]))
+    check('Habitantes por lo que hacen: chanchito < pájaros < gnomo, ninguno gratis', precios.chanchito > 0 && precios.chanchito < precios.pajaros && precios.pajaros < precios.gnomo, precios)
     check('Hay oferta del día con 30 % de descuento sobre algo que no tiene', !!t.oferta && t.oferta.precio < t.oferta.precioNormal && t.oferta.precio > 0, t.oferta)
     const t2 = await eco.estadoTienda(id)
     check('La oferta es la misma todo el día', t2.oferta?.clave === t.oferta?.clave && t2.oferta?.tipo === t.oferta?.tipo)
@@ -34,13 +36,14 @@ async function main() {
     await eco.premiarDeudaSaldada(id, 'deuda-1'); await eco.premiarDeudaSaldada(id, 'deuda-1')
     t = await eco.estadoTienda(id)
     check('Saldar una deuda: +40 y un cofre común, una sola vez', t.monedas === 50 && t.cofres.filter(c => c.tipo === 'comun').length === 1, { monedas: t.monedas, cofres: t.cofres.length })
+    check('…y la insignia "Deuda saldada"', !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: id, badgeId: 'deuda_saldada' } } })))
 
     // ── Compras y habitantes ──
     check('Comprar sin saldo → 402', await err(() => eco.comprar(id, 'habitante', 'pajaros')) === 402)
     check('Poner un habitante que no tiene → 403', await err(() => eco.equipar(id, 'habitante', 'pajaros')) === 403)
     await prisma.user.update({ where: { id }, data: { monedas: 9000 } })
     t = await eco.estadoTienda(id)
-    const precioGnomo = t.oferta?.tipo === 'habitante' && t.oferta.clave === 'gnomo' ? t.oferta.precio : 700
+    const precioGnomo = t.oferta?.tipo === 'habitante' && t.oferta.clave === 'gnomo' ? t.oferta.precio : 2000
     const ofertaAntes = t.oferta
     await eco.comprar(id, 'habitante', 'gnomo')
     t = await eco.estadoTienda(id)
@@ -48,7 +51,7 @@ async function main() {
     check('Comprar un habitante lo deja en la isla y cobra su precio', t.equipado.habitantes.includes('gnomo') && t.monedas === 9000 - precioGnomo, { hab: t.equipado.habitantes, monedas: t.monedas })
     check('Comprar lo mismo dos veces → 409', await err(() => eco.comprar(id, 'habitante', 'gnomo')) === 409)
     let eq = await eco.equipar(id, 'habitante', 'gnomo')
-    check('Tocar "quitar" saca al habitante de la isla (sigue siendo suyo)', !eq.habitantes.includes('gnomo') && eq.habitantes.includes('chanchito'))
+    check('Tocar "quitar" saca al habitante de la isla (sigue siendo suyo)', !eq.habitantes.includes('gnomo'))
     eq = await eco.equipar(id, 'habitante', 'gnomo')
     check('…y "ponerlo" lo vuelve a poner', eq.habitantes.includes('gnomo'))
     eq = await eco.equipar(id, 'especie', 'kiri')
@@ -68,18 +71,46 @@ async function main() {
     const antesCofre = t.monedas
     const pc = await eco.abrirCofre(id, comun.id)
     t = await eco.estadoTienda(id)
-    check('Cofre común: 30–120 monedas', pc.monedas >= 30 && pc.monedas <= 120 && t.monedas === antesCofre + pc.monedas, pc)
+    check('Cofre común: 30–120 monedas y nada más', pc.monedas >= 30 && pc.monedas <= 120 && !pc.articulo && t.monedas === antesCofre + pc.monedas, pc)
     check('Un cofre no se abre dos veces → 409', await err(() => eco.abrirCofre(id, comun.id)) === 409)
     const antesLeg = (await eco.estadoTienda(id)).monedas
     const leg = await eco.comprarCofre(id, 'legendario')
     check('Comprar un cofre legendario cuesta 3.000', (await eco.estadoTienda(id)).monedas === antesLeg - 3000)
     const pl = await eco.abrirCofre(id, leg.id)
-    check('Cofre legendario: siempre trae un aspecto o habitante que no tenía', !!pl.articulo && pl.articulo.tipo !== 'color', pl)
+    check('Cofre legendario: 150–400 monedas y, si toca, un aspecto o color (nunca un habitante)', pl.monedas >= 150 && pl.monedas <= 400 && pl.articulo?.tipo !== 'habitante', pl)
+    let habitanteEnCofre = false
+    for (let i = 0; i < 12; i++) {
+      await prisma.user.update({ where: { id }, data: { monedas: { increment: 3000 } } })
+      const c = await eco.comprarCofre(id, i % 2 ? 'raro' : 'legendario')
+      const p = await eco.abrirCofre(id, c.id)
+      if (p.articulo?.tipo === 'habitante') habitanteEnCofre = true
+    }
+    check('Ningún cofre suelta habitantes (12 abiertos)', !habitanteEnCofre)
 
     // ── Datos raros en lo equipado ──
     await prisma.user.update({ where: { id }, data: { jardinEquipado: { especie: 'inventada', habitantes: ['gato-falso', 'gnomo', 7] } } })
     t = await eco.estadoTienda(id)
     check('Lo equipado inválido vuelve a lo seguro (especie por defecto, solo habitantes que existen)', t.equipado.especie === 'kiri' && t.equipado.habitantes.join() === 'gnomo', t.equipado)
+    await prisma.user.update({ where: { id }, data: { jardinEquipado: { especie: 'kiri', habitantes: ['chanchito', 'gnomo'] } } })
+    t = await eco.estadoTienda(id)
+    check('Un habitante que no compró no sale en la isla', t.equipado.habitantes.join() === 'gnomo', t.equipado)
+
+    // ── Cuentas de antes: conservan el chanchito que venía incluido ──
+    await prisma.user.update({ where: { id }, data: { createdAt: new Date('2026-11-01T12:00:00Z'), jardinEquipado: Prisma.DbNull } })
+    t = await eco.estadoTienda(id)
+    check('Cuenta de antes: tiene el chanchito y sale en la isla', t.equipado.habitantes.includes('chanchito') && !!t.catalogo.habitante.find(a => a.clave === 'chanchito')?.tiene, t.equipado)
+    check('…y comprarlo otra vez → 409', await err(() => eco.comprar(id, 'habitante', 'chanchito')) === 409)
+
+    // ── Lo que trae el plan con el bono ──
+    const nuevo = await prisma.user.create({ data: { nombre: 'Eco Pro', correo: `eco-pro-${stamp}@local.test`, username: `ecop${stamp}`, passwordHash: 'x', onboardingDone: true } })
+    try {
+      await eco.regaloDelPlan(nuevo.id, 'PRO')
+      const tp = await eco.estadoTienda(nuevo.id)
+      check('KIRI PRO trae a Don Gnomo, ya en la isla', tp.equipado.habitantes.join() === 'gnomo' && !!tp.catalogo.habitante.find(a => a.clave === 'gnomo')?.tiene, tp.equipado)
+      await eco.regaloDelPlan(nuevo.id, 'PLUS')
+      const especies = (await prisma.userCosmetic.findMany({ where: { userId: nuevo.id, tipo: 'especie', origen: 'plan' } })).length
+      check('KIRI PLUS trae una especie de árbol', especies === 1, especies)
+    } finally { await prisma.user.delete({ where: { id: nuevo.id } }).catch(() => {}) }
 
     // ── Bono del plan ──
     check('Sin plan pago no hay bono de bienvenida', t.plan.bono === 0 && t.plan.regaloRecibido === 0, t.plan)
@@ -96,6 +127,7 @@ async function main() {
       const yo = await eco.estadoTienda(id), ella = await eco.estadoTienda(amigo.id)
       const suyo = ella.cofres.find(c => c.id === r.id)
       check('Regalar un cofre raro: me cobra 1.200 y le llega a ella con mi nombre', yo.monedas === 800 && !!suyo && suyo.tipo === 'raro' && suyo.de === 'Eco', { yo: yo.monedas, suyo })
+      check('…y gano la insignia "Detallista"', !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: id, badgeId: 'primer_regalo' } } })))
       check('Regalar sin saldo → 402', await err(() => eco.regalarCofre(id, amigo.id, 'legendario')) === 402)
       const premio = await eco.abrirCofre(amigo.id, r.id)
       check('Ella abre el cofre regalado (el premio es suyo)', premio.monedas >= 80 && (await eco.estadoTienda(amigo.id)).monedas === premio.monedas, premio)

@@ -70,20 +70,34 @@ con sus días de pago; se cambia en Perfil).
  las obligaciones del periodo de cobro +20 (una vez por periodo; pagar una cuota suelta no da monedas),
  saldar una deuda +40 y un cofre común, lograr una semana del plan semanal +15 (cada 4 seguidas, un
  cofre común), subir de nivel un cofre raro. Si borras ese ahorro o pago el mismo día, se devuelven.
- Regar, sacudir y cosechar dan XP, nunca monedas. Al pasarse a KIRI PLUS se reciben 300 monedas y a
- KIRI PRO 500, una sola vez por plan.
+ Regar, sacudir y cosechar dan XP, nunca monedas. Bono de bienvenida al suscribirse, una sola vez por
+ plan: KIRI BÁSICO 150 monedas; KIRI PLUS 300 monedas y un aspecto del árbol (una especie que no
+ tenga); KIRI PRO 400 monedas y Don Gnomo, que aparece de una vez en su isla.
 - Tienda: Habitantes, Árboles (Kiri, Pino, Bonsái, Palmera, Cerezo), Colores de hojas, Accesorios
  (un botón por grupo con vista previa de cada uno: hormigueros hasta casita hongo y mini banco;
  cercas de rejas, piedra, alambre de púas o arbusto; regaderas como cartera que suelta monedas,
  vaso, balde o pistola de agua; frutos con forma de navidad, dulces, estrella, balón, llanta,
  patilla, calabaza, billete o moneda), Cofres y Monedas. Lo que tiene que ver con plata es lo más
  caro. Cada día hay una "Oferta del día" con 30 % de descuento que cambia a medianoche.
-- Habitantes (viven en la isla y reaccionan a tus finanzas reales; se pueden tener varios): Chanchito
- (incluido; engorda con el ahorro del mes y le cae una moneda al ahorrar), Don Gnomo (vive atrás de la
- isla y carga la racha en un cartel; con racha en cero se duerme) y la Casita de pájaros (cantan
- alrededor del árbol al registrar un ingreso). Tocar un habitante dice lo que muestra.
-- Cofres: común (350 monedas; 30-120 monedas o un color), raro (1.200; 80-260 monedas o un aspecto o
- habitante) y legendario (3.000; aspecto seguro). También llegan gratis al saldar una deuda (común) y
+- Habitantes (viven en la isla y reaccionan a tus finanzas reales; se pueden tener varios; se compran
+ en la tienda y NUNCA salen en cofres; cuestan según lo que hacen: Chanchito 500, Casita de pájaros
+ 1.200 y Don Gnomo 2.000 monedas; quien tenía cuenta antes del 20 de diciembre de 2026 conserva el
+ chanchito que venía incluido): Chanchito (engorda con el ahorro del mes y le cae una moneda al ahorrar; de noche duerme, con lluvia
+ salta feliz, con un gasto hormiga se asusta y con la meta del mes cumplida lleva corona), Don Gnomo
+ (carga la racha en un cartel y camina por la isla: barre las hojas secas cuando pagas una obligación,
+ le lleva la moneda al chanchito cuando ahorras, riega el árbol cuando un amigo te riega, celebra al
+ quedar todo al día, al cerrar la semana del plan y al subir de nivel, y saluda si lo tocas; con la
+ racha en cero se sienta en un hongo con el farol apagado; de noche duerme en una hamaca entre el
+ árbol y un poste si el árbol es grande, o en el pasto tapado con una hoja si es pequeño) y la Casita
+ de pájaros (cantan alrededor del árbol al registrar un ingreso y, si está Don Gnomo, se lo llevan a
+ dar una vuelta; de día visitan la copa, el gorro del gnomo o el lomo del chanchito; de noche o con
+ lluvia se quedan en su casita). Tocar un habitante dice lo que muestra.
+- El árbol: en el nivel 1 la semilla se va enterrando a medida que ganas XP y en el nivel 2 sale el
+ brote. Las nubes flotan encima del árbol: blancas si no hay nada pendiente, grises si algo vence
+ pronto y oscuras con tormenta si hay algo vencido (de noche igual).
+- Cofres: común (350 monedas; solo monedas, 30-120), raro (1.200; 80-260 monedas y a veces un
+ accesorio o aspecto, o un color) y legendario (3.000; 150-400 monedas y más probabilidad de aspecto,
+ accesorio o color, que puede tocar o no). Cada cofre muestra sus probabilidades en la tienda. También llegan gratis al saldar una deuda (común) y
  al subir de nivel (raro). Se pueden regalar a un amigo de Social desde la tienda o desde su tarjeta
  ("Regalarle un cofre"): se paga con tus monedas y él lo abre en su jardín. Aparecen en la isla y se
  abren tocándolos; el premio lo sortea el servidor. Ningún cofre se vende por dinero real.
@@ -104,11 +118,22 @@ con sus días de pago; se cambia en Perfil).
  amigo desde la tienda del Jardín (+40 XP) y hacer una conexión nueva en Social (+40 XP).
 - Racha: toca la racha (arriba en Jardín, Misiones o el Inicio) para ver los últimos 7 días, tu mejor
  racha y las 14 insignias de racha (1, 3, 5, 7, 10, 14, 21, 30, 50, 60, 100, 150, 200 y 365 días; +50 XP cada una).
+- Insignias por logros (+50 XP cada una, una sola vez): Primer sueldo (registrar un sueldo), Todo al
+ día (quedar al día con las obligaciones del periodo), Deuda saldada, Cerca completa (fondo de
+ emergencia al 100 %), Un mes en plan (4 semanas del plan logradas seguidas), Meta cumplida (llenar
+ un bolsillo hasta su meta), Buen vecino (regar a amigos en 7 días distintos), Árbol grande (nivel 5),
+ Detallista (regalar un cofre) y Semana sin hormigas (semana del plan lograda con gastos hormiga
+ bajo el 15 % de lo planeado). Se ven en la pantalla de la racha.
 - Capullos de la racha: cuelgan de las ramas del árbol 3D. Si un día no entra a Kiri, un capullo se abre
  (sale una mariposa) y la racha sigue; ese día no suma XP. KIRI PLUS trae 1 por semana y KIRI PRO 2
  (vuelven el lunes, no se acumulan); KIRI BÁSICO no trae, pero cada amigo invitado que empieza a usar Kiri
  da 1 que se guarda. Si faltó más días de los que alcanzan los capullos, no se gasta ninguno y la racha
  vuelve a empezar. Se ven en la hoja de la racha y tocando un capullo del árbol.
+- Racha de Kiri: en Social → Conexiones, debajo de tus conexiones, una tarjeta con dos rankings que se
+ eligen arriba: "Toda Kiri" (toda la comunidad: podio, top 10, tu puesto y cuántas personas cuidaron su
+ árbol hoy; de los demás solo se ve el primer nombre y la inicial del apellido, sin foto) y "Mis conexiones"
+ (tú y tus conexiones con foto, mejor racha e insignias). Cada opción muestra tu puesto. Una racha cuenta si
+ registraste algo hoy o ayer. Debajo están los Jardines vecinos para regar el árbol de tus conexiones.
 - Invitar amigos a Kiri ya no es una misión: está en Mi plan → Invita y gana.
 - Recordatorios de misiones pendientes a las 10:30 y 18:30, y a las 20:00 "¿Registraste tus gastos
  de hoy?".
@@ -248,7 +273,10 @@ con sus días de pago; se cambia en Perfil).
  (precio y fecha → cuánto ahorrar por quincena/mes). Opcional: lo que ya tienes y el rendimiento
  anual (cuenta de ahorro, CDT). Lo compara con tu ahorro sugerido del periodo y, si no alcanza,
  dice cuándo lo lograrías con ese ahorro. "Crear bolsillo con esta meta" lo vuelve un bolsillo.
-- Fondo de emergencia: meta mínima 3 meses de obligaciones, ideal 6.
+- Fondo de emergencia (Ahorro → Emergencia): meta mínima 3 meses de gastos fijos, ideal 6. Se ve como la
+ cerca del árbol: 10 tablones, cada 10 % de la meta mínima es uno; "Poner tablones" aporta (sale de tu saldo
+ disponible) y un martillo clava el tablón nuevo. Es para imprevistos (enfermedad, arreglo urgente, quedarse
+ sin ingresos), aparte de los bolsillos. Retirar le quita tablones.
 - Los bolsillos compartidos de Social también aparecen aquí.
 
 ## SOCIAL — ruta /social (pestañas Conexiones, Ahorros, Préstamos, Obligaciones)
@@ -324,10 +352,12 @@ con sus días de pago; se cambia en Perfil).
  "Kiri Coach te escribe" (cada lunes un resumen de su semana con un consejo, en la campana y el Inicio,
  sin gastar mensajes), un cofre raro cada mes en su isla, 1 capullo por semana que salva su racha y
  el aviso del día 1 de que el balance del mes ya está para descargar en PDF.
-- KIRI PRO ($24.900/mes o $229.000/año): registros ilimitados (categorías, bolsillos, conexiones…);
- presupuesto del hogar (basta con que uno de la pareja tenga PRO para usarlo los dos; la pareja NO
- recibe PLUS gratis); conexión con el banco PRÓXIMAMENTE (todavía no se puede conectar: no la
- prometas como disponible);
+- KIRI PRO ($24.900/mes o $229.000/año): es el plan más completo PARA UNA PERSONA (no es un plan de
+ pareja ni de dos, y no trae descuentos ni planes gratis para nadie más); preséntalo así: todo Kiri
+ para ti. Incluye: movimientos del banco anotados solos por correo (ver la sección MOVIMIENTOS
+ DEL BANCO POR CORREO); registros ilimitados (categorías, bolsillos, conexiones…); y, solo si la
+ persona comparte los gastos de la casa con alguien, el presupuesto del hogar (para usarlo juntos
+ basta con que uno de los dos tenga PRO);
  escenarios de proyección guardados; historial
  ilimitado; escáner que separa por productos; insignias exclusivas; soporte prioritario; IA al
  mes: 500 mensajes, 300 dictados, 100 escaneos. Además: "Kiri Coach te escribe" cada semana, un cofre
@@ -356,6 +386,70 @@ con sus días de pago; se cambia en Perfil).
 - En "Me deben", el recordatorio por WhatsApp incluye una posdata con el enlace de Kiri.
 - Si llega a un límite, Kiri le muestra un aviso con el botón "Ver planes" que lleva a Mi plan.
  Nunca inventes precios ni límites distintos a estos.
+
+## MOVIMIENTOS DEL BANCO POR CORREO (KIRI PRO) — ruta /movimientos
+Se abre desde Perfil ("Movimientos del banco") o el aviso del Inicio. Reemplazó la "conexión con el
+banco": Kiri NO entra al banco ni pide claves. La idea:
+ 1) El banco le manda al usuario un correo de alerta cada vez que compra, paga o le llega plata.
+ 2) El correo del usuario (Gmail, Outlook…) le pasa SOLO esas alertas a su dirección personal de Kiri
+ (algo como k3fx9…@movimientos.cyclonet.com.co; está en la página Movimientos con el botón Copiar).
+ 3) Kiri lee la alerta (comercio, valor, tarjeta) y le manda un aviso: "¿Lo registramos como gasto?".
+ En Movimientos aparece la tarjeta: elige categoría (Kiri recuerda la de cada comercio), tarjeta de
+ crédito o "De mi plata" y toca Registrar, o "No lo anotes". "Registrar todos" confirma todos con lo
+ que Kiri sugiere. Nada se registra sin que confirme.
+- Seguridad: Kiri solo acepta correos de bancos conocidos y con la firma digital (DKIM) de ese banco,
+ así nadie puede meterle movimientos falsos escribiendo a su dirección. Kiri no ve el resto de su
+ correo: solo lo que el filtro le reenvía. Para apagarlo, borra el filtro o la regla en su correo. Si
+ cree que su dirección se filtró, "Cambiar dirección" (abajo en Movimientos) crea otra y la vieja deja
+ de recibir (tendría que actualizar el filtro).
+- Bancos que lee: Bancolombia, Davivienda, BBVA, Banco de Bogotá, Occidente, Popular, AV Villas,
+ Scotiabank Colpatria, Itaú, Caja Social, Falabella, Nu, Lulo Bank, Nequi, DaviPlata, RappiPay,
+ Serfinanza, Agrario, GNB Sudameris y Pichincha.
+- Si la página dice "Muy pronto", el servicio aún se está activando: no se puede configurar todavía.
+- La página Movimientos tiene la guía con botones que abren Gmail u Outlook en el lugar exacto, la
+ búsqueda del filtro lista para copiar según los bancos que marque, y el estado (Esperando tu primer
+ correo / Funcionando desde…). Si preguntan cómo hacerlo, explica el paso a paso de abajo según su
+ correo y si está en el celular o en el computador, corto y en orden, y recomiéndale abrir Movimientos.
+
+PASO 0 (todos): activar las alertas POR CORREO en el banco. En la app o la web del banco buscar
+"Alertas", "Notificaciones" o "Mis alertas" y elegir que lleguen al correo (no solo SMS o push), con el
+mismo correo que va a configurar. Si ya le llegan correos del banco cuando compra, está listo.
+
+GMAIL EN COMPUTADOR (lo más fácil, unos 5 minutos):
+ 1. Copiar su dirección de Kiri en Movimientos.
+ 2. En gmail.com: rueda de Configuración (arriba a la derecha) → "Ver todos los ajustes" → pestaña
+ "Reenvío y correo POP/IMAP" → "Agregar una dirección de reenvío" → pegar la dirección → Siguiente →
+ Continuar → Aceptar. Dejar marcado "Inhabilitar el reenvío" (si activa "Reenviar una copia del correo
+ entrante" se iría TODO su correo, y eso no hace falta).
+ 3. Gmail le manda un código de confirmación a la dirección de Kiri; Kiri lo recibe en segundos y le
+ muestra en Movimientos (y en un aviso) el botón "Aprobar". Lo toca y en la página de Google toca
+ "Confirmar". No tiene que escribir ningún código.
+ 4. Crear el filtro: en Movimientos marcar sus bancos y tocar "Copiar búsqueda" (queda algo como
+ from:(bancolombia.com.co OR nu.com.co)) o "Abrir la búsqueda en Gmail". En Gmail, pegarla en el
+ buscador, tocar el ícono de opciones de búsqueda (las rayitas a la derecha del buscador) → "Crear
+ filtro" → marcar "Reenviarlo a" y elegir la dirección de Kiri → "Crear filtro".
+ 5. Listo: desde la próxima compra la alerta llega a Kiri. Gmail no reenvía los correos viejos.
+GMAIL EN EL CELULAR: la app de Gmail NO deja crear filtros ni reenvíos. Se hace desde el navegador:
+ abrir Chrome o Safari, entrar a gmail.com y pedir la versión de computador (Chrome: menú ⋮ → "Sitio
+ para computadoras"; Safari: botón aA → "Solicitar sitio web de escritorio"; o el enlace "Escritorio"
+ al final de la página de Gmail). Después son los mismos pasos 2 a 4. Si el enlace abre la app de
+ Gmail, copiarlo y pegarlo en el navegador. Si tiene un computador a mano es más fácil hacerlo ahí
+ (entrando a Kiri en el navegador del computador → Movimientos) y sirve para siempre.
+OUTLOOK / HOTMAIL / LIVE (computador, o el navegador del celular en versión de escritorio; la app
+de Outlook no crea reglas): en outlook.com → Configuración (rueda) → Correo → Reglas → "Agregar nueva
+regla" → nombre "Kiri" → condición "De" o "La dirección del remitente incluye" con el dominio de su
+banco (ej. bancolombia.com.co; uno por cada banco) → acción "Redirigir a" (mejor que "Reenviar a",
+porque conserva al banco como remitente y Kiri puede comprobar que es real) → pegar la dirección de
+Kiri → Guardar. Outlook no pide confirmación.
+OTROS CORREOS: iCloud (icloud.com → Mail → Configuración → Reglas → "Es de" el banco → "Reenviar a" la
+dirección de Kiri). Correos de empresa: buscar "Reglas" o "Filtros" con acción reenviar/redirigir;
+algunas empresas bloquean el reenvío externo. Yahoo gratis no permite reenvío automático.
+PLAN B, PROBAR YA o si su correo no deja filtros: reenviar A MANO una alerta del banco a su dirección
+de Kiri, desde el MISMO correo con el que entra a Kiri; Kiri la acepta y la lee.
+SI NO LLEGA NADA: revisar que (a) el banco sí le esté mandando alertas al correo, (b) la dirección
+pegada esté completa, (c) en Gmail haya aprobado el permiso (si no, Movimientos muestra "Aprobar"),
+(d) el filtro tenga el remitente correcto del banco (abrir una alerta y mirar quién la envía), y
+(e) su banco esté en la lista. Si el banco no está, que escriba a soporte para agregarlo.
 
 ## NOTIFICACIONES
 - Campana: solicitudes y avisos de Social, préstamos, hogar, misiones, pagos por vencer, consejos.

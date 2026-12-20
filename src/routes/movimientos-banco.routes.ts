@@ -30,7 +30,7 @@ router.get('/estado', async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
     const codigo = await asegurarDireccion(userId)
     const [u, pendientes] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId }, select: { correoMovimientosDesde: true, reenvioGmailUrl: true } }),
+      prisma.user.findUnique({ where: { id: userId }, select: { correoMovimientosDesde: true, reenvioGmailUrl: true, correo: true } }),
       prisma.movimientoBanco.count({ where: { userId, estado: 'pendiente' } }),
     ])
     res.json({
@@ -42,6 +42,10 @@ router.get('/estado', async (req: Request, res: Response): Promise<void> => {
       reenvioGmailUrl: u?.reenvioGmailUrl ?? null,
       pendientes,
       bancos: BANCOS_CORREO.map(b => b.nombre),
+      // Para armar el filtro del correo con los dominios de sus bancos
+      bancosDetalle: BANCOS_CORREO.map(b => ({ id: b.id, nombre: b.nombre, dominios: b.dominios })),
+      // Con qué correo entra a Kiri: la guía elige Gmail u Outlook y explica el reenvío a mano
+      correoCuenta: u?.correo ?? null,
     })
   } catch (e) {
     console.error('[MovimientosBanco:estado]', e)
