@@ -253,7 +253,10 @@ con sus días de pago; se cambia en Perfil).
  (precio y fecha → cuánto ahorrar por quincena/mes). Opcional: lo que ya tienes y el rendimiento
  anual (cuenta de ahorro, CDT). Lo compara con tu ahorro sugerido del periodo y, si no alcanza,
  dice cuándo lo lograrías con ese ahorro. "Crear bolsillo con esta meta" lo vuelve un bolsillo.
-- Fondo de emergencia: meta mínima 3 meses de obligaciones, ideal 6.
+- Fondo de emergencia (Ahorro → Emergencia): meta mínima 3 meses de gastos fijos, ideal 6. Se ve como la
+ cerca del árbol: 10 tablones, cada 10 % de la meta mínima es uno; "Poner tablones" aporta (sale de tu saldo
+ disponible) y un martillo clava el tablón nuevo. Es para imprevistos (enfermedad, arreglo urgente, quedarse
+ sin ingresos), aparte de los bolsillos. Retirar le quita tablones.
 - Los bolsillos compartidos de Social también aparecen aquí.
 
 ## SOCIAL — ruta /social (pestañas Conexiones, Ahorros, Préstamos, Obligaciones)
