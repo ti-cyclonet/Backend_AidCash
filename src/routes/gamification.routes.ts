@@ -9,6 +9,7 @@ import { estadoCapullos } from '../lib/capullos.js'
 import { rachaGlobal } from '../lib/racha-global.js'
 import { respuestaFuncion } from '../middleware/limit-enforcement.js'
 import { estadoJardin, cosecharFruto, sacudirArbol, regarArbol, premioToques } from '../lib/jardin-juego.js'
+import { INSIGNIAS_LOGRO } from '../lib/insignias.js'
 import { estadoTienda, comprar, comprarCofre, regalarCofre, esTipoCofre, equipar, abrirCofre, cofresRegaladosPendientes, EconomiaError, TIPOS } from '../lib/economia.js'
 
 const router = Router()
@@ -140,6 +141,12 @@ router.post('/badges', validate(addBadgeSchema), async (req: Request, res: Respo
     // Las de invitar amigos ("ref_") solo las entrega el servidor (lib/referidos.ts)
     if (String(badgeId).startsWith('ref_')) {
       res.status(403).json({ error: 'Esta insignia se gana invitando amigos a Kiri' })
+      return
+    }
+
+    // Las de logros con la plata las da el servidor cuando pasa el logro (lib/insignias.ts); la cerca la pide el Jardín
+    if (badgeId in INSIGNIAS_LOGRO && badgeId !== 'cerca_completa') {
+      res.status(403).json({ error: 'Esta insignia se gana con tus movimientos' })
       return
     }
 

@@ -28,6 +28,7 @@
 import { prisma } from '../config/database.js'
 import { premiarSemanaLograda, sinFallar } from './economia.js'
 import { avisar } from './push.js'
+import { HORMIGA_SEMANA_MAX, otorgarInsignia } from './insignias.js'
 
 const DIA = 86_400_000
 
@@ -199,6 +200,9 @@ export async function cerrarSemana(fila: { id: string; userId: string; periodo: 
       const racha = await rachaHasta(fila.userId, fila.fin)
       monedas = await premiarSemanaLograda(fila.userId, `${fila.periodo}#${fila.indice}`, racha)
       if (monedas > 0) await prisma.semanaPlan.update({ where: { id: fila.id }, data: { monedas } })
+      // Semana lograda sin pasarse en gastos hormiga (menos del 15 % de lo planeado)
+      const hormiga = await prisma.impulseExpense.aggregate({ where: { userId: fila.userId, esHormiga: true, createdAt: { gte: fila.inicio, lt: fila.fin } }, _sum: { monto: true } })
+      if (Number(hormiga._sum.monto ?? 0) <= meta * HORMIGA_SEMANA_MAX) await otorgarInsignia(fila.userId, 'semana_sin_hormigas')
     })
   }
   await sinFallar('aviso semana', () => avisar(fila.userId, estado === 'lograda'

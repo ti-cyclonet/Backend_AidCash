@@ -14,6 +14,7 @@ import { randomUUID } from 'crypto'
 import { buildInstallmentRevertOps } from '../lib/installments.js'
 import { serializarUnaDeuda, avisoDeCupo } from '../lib/debt-view.js'
 import { ahorradoDelPeriodo, ahorroDeUnIngreso, metaAhorroIngresosDelPeriodo } from '../lib/plan-semanal.js'
+import { otorgarInsignia } from '../lib/insignias.js'
 
 const router = Router()
 router.use(authMiddleware)
@@ -467,6 +468,7 @@ router.post('/wallet/income', walletLimiter, validate(walletIncomeSchema), async
     // 'salario': quien registraba su plata como extra, por dictado o desde el
     // aviso de saldo insuficiente nunca la veía completarse.
     await recordOnboardingAction(userId, 'registrar_ingreso_real')
+    if (tipo === 'salario') await otorgarInsignia(userId, 'primer_sueldo')
 
     const [ahorradoPeriodo, metaAhorroIngresos] = await Promise.all([
       ahorradoDelPeriodo(userId, antes?.frecuenciaIngreso ?? null, antes?.diasPago ?? null).catch(() => 0),

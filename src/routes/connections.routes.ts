@@ -9,6 +9,7 @@ import { checkLimit } from '../middleware/limit-enforcement.js'
 import { getUserGardenHealth } from '../lib/garden-health.js'
 import { xpDelArbol } from '../lib/jardin-juego.js'
 import { nivelDeXp } from '../lib/economia.js'
+import { otorgarInsignia } from '../lib/insignias.js'
 import { todayPeriodo, recordOnboardingAction, recordJuegoAction, recordSemanalAction } from '../lib/missions.js'
 
 const router = Router()
@@ -612,6 +613,9 @@ router.post('/:id/water', async (req: Request, res: Response): Promise<void> => 
     emitToUser(targetUserId, SOCKET_EVENTS.GARDEN_WATERED, { fromId: userId, fromName: waterer?.nombre ?? 'Alguien', xpGiven })
     pushGardenWatered(targetUserId, waterer?.nombre ?? 'Alguien')
     await recordJuegoAction(userId, 'regar_amigo')
+    // Buen vecino: regó a amigos en 7 días distintos
+    const diasRegando = await prisma.gardenWatering.groupBy({ by: ['periodo'], where: { waterId: userId } })
+    if (diasRegando.length >= 7) await otorgarInsignia(userId, 'buen_vecino')
 
     res.status(201).json({ watered: true, xpGiven })
   } catch (error) {

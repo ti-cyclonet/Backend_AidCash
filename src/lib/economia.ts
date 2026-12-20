@@ -14,14 +14,17 @@
  *  - Subir de nivel: un cofre raro por nivel (desde el nivel que tenía al
  *    estrenar la economía: no hay cofres retroactivos).
  *  - Regar, sacudir y cosechar dan solo XP (lib/jardin-juego.ts), nunca monedas.
- *  - Pasarse a un plan PAGO (KIRI PLUS o PRO) da un bono de bienvenida, UNA sola
- *    vez por plan. Las pruebas y los meses ganados con invitados no lo dan.
+ *  - Pasarse a un plan PAGO da un bono de bienvenida, UNA sola vez por plan
+ *    (2026-12): KIRI BÁSICO 150 monedas; KIRI PLUS 300 y un aspecto del árbol;
+ *    KIRI PRO 400 y Don Gnomo. Las pruebas y los meses ganados con invitados no lo dan.
  *  - Las monedas solo se ganan usando Kiri (los paquetes quedan listos pero ocultos):
  *    la idea es premiar buenos hábitos, no gastar más.
  *  - Los cofres se compran con monedas y se pueden regalar a un amigo de Social.
  *  - Cada día hay una oferta: un artículo que el usuario no tiene con 30 % de descuento.
- *  - Habitantes: personajes de la isla que reaccionan a sus finanzas (el chanchito
- *    viene incluido); se pueden tener varios a la vez.
+ *  - Habitantes: personajes de la isla que reaccionan a sus finanzas; se pueden
+ *    tener varios a la vez. Cuestan según lo que hacen (el chanchito es el más
+ *    barato y Don Gnomo el más caro) y NUNCA salen en cofres. Quien ya tenía el
+ *    chanchito cuando venía incluido lo conserva.
  *
  * Todo vive aquí: precios, inventario, lo equipado y el sorteo de los cofres.
  * El cliente solo anima. Cada abono queda en CoinLedger con su motivo y su
@@ -35,6 +38,7 @@ import { xpDelArbol } from './jardin-juego.js'
 import { resolverPlan } from './planes.js'
 import { getPeriodo } from './period.js'
 import { isDebtPending, isFixedExpensePending } from './obligation-schedule.js'
+import { otorgarInsignia } from './insignias.js'
 
 // ─── Catálogo (los precios viven en el servidor) ─────────────────────────────
 
@@ -46,7 +50,8 @@ export const CATALOGO = {
   cerca: { blanca: 0, madera: 400, bambu: 550, puas: 650, piedra: 800, seto: 850, reja: 1000, dorada: 2800 },
   regadera: { azul: 0, vaso: 300, balde: 400, pistola: 900, dorada: 1800, cartera: 2800 },
   frutos: { auto: 0, patilla: 450, calabaza: 450, llanta: 500, balon: 550, dulces: 600, estrella: 650, navidad: 700, moneda: 2400, billete: 3000 },
-  habitante: { chanchito: 0, gnomo: 700, pajaros: 1100 },
+  /* por lo que hace cada uno en la isla (2026-12): el chanchito es el más barato y Don Gnomo el más caro */
+  habitante: { chanchito: 500, pajaros: 1200, gnomo: 2000 },
 } as const
 export type TipoCosmetico = keyof typeof CATALOGO
 
@@ -61,17 +66,21 @@ export const EXCLUSIVOS: Partial<Record<TipoCosmetico, Record<string, 'PLUS' | '
 const exclusivoDe = (tipo: TipoCosmetico, clave: string) => EXCLUSIVOS[tipo]?.[clave] ?? null
 const NIVEL_TIER: Record<string, number> = { FREE: 0, PLUS: 1, PRO: 2 }
 export const TIPOS = Object.keys(CATALOGO) as TipoCosmetico[]
-/** Los "aspectos" que puede soltar un cofre raro o legendario (los colores van aparte). */
-const TIPOS_ASPECTO: TipoCosmetico[] = ['especie', 'hormiguero', 'cerca', 'regadera', 'frutos', 'habitante']
+/** Los "aspectos" que puede soltar un cofre raro o legendario (los colores van aparte). Los habitantes no salen en cofres. */
+const TIPOS_ASPECTO: TipoCosmetico[] = ['especie', 'hormiguero', 'cerca', 'regadera', 'frutos']
 /** Los habitantes no ocupan un espacio único: se pueden tener varios en la isla a la vez. */
 type Ranura = Exclude<TipoCosmetico, 'habitante'>
 const RANURAS = TIPOS.filter((t): t is Ranura => t !== 'habitante')
 
 export type Equipado = Record<Ranura, string> & { habitantes: string[] }
-export const EQUIPADO_INICIAL: Equipado = { especie: 'kiri', color: 'auto', hormiguero: 'arena', cerca: 'blanca', regadera: 'azul', frutos: 'auto', habitantes: ['chanchito'] }
+export const EQUIPADO_INICIAL: Equipado = { especie: 'kiri', color: 'auto', hormiguero: 'arena', cerca: 'blanca', regadera: 'azul', frutos: 'auto', habitantes: [] }
+/** El chanchito venía incluido hasta esta fecha: quien ya tenía cuenta lo conserva. */
+const CHANCHITO_INCLUIDO_HASTA = new Date('2026-12-20T05:00:00.000Z')
 
-/** Bono de bienvenida al pasarse a un plan pago: una sola vez por plan. */
-export const BONO_PLAN: Record<string, number> = { PLUS: 300, PRO: 500 }
+/** Bono de bienvenida al pasarse a un plan pago: una sola vez por plan (FREE = KIRI BÁSICO pagado). */
+export const BONO_PLAN: Record<string, number> = { FREE: 150, PLUS: 300, PRO: 400 }
+/** Lo que trae además el bono: PLUS un aspecto del árbol (especie al azar que no tenga), PRO a Don Gnomo. */
+export const REGALO_PLAN: Record<string, string> = { PLUS: 'Un aspecto del árbol', PRO: 'Don Gnomo' }
 const DESCUENTO_OFERTA = 0.3
 
 export const ABONOS = {
@@ -86,11 +95,13 @@ export const ABONOS = {
 } as const
 
 type TipoCofre = 'comun' | 'raro' | 'legendario'
-/* Todos se compran con monedas (y se pueden regalar); el raro y el legendario son caros */
-export const COFRES: Record<TipoCofre, { monedas: [number, number]; aspecto: number; color: number; precio: number; extraSiCompleto: number }> = {
-  comun: { monedas: [30, 120], aspecto: 0.15, color: 0.35, precio: 350, extraSiCompleto: 0 },
-  raro: { monedas: [80, 260], aspecto: 0.45, color: 0.35, precio: 1200, extraSiCompleto: 0 },
-  legendario: { monedas: [150, 400], aspecto: 1, color: 0, precio: 3000, extraSiCompleto: 300 },
+/* Todos se compran con monedas (y se pueden regalar); el raro y el legendario son caros.
+   2026-12: el común da solo monedas; el raro puede traer un accesorio o un color; el
+   legendario, más monedas y más probabilidad de aspecto, accesorio o color (puede no tocar). */
+export const COFRES: Record<TipoCofre, { monedas: [number, number]; aspecto: number; color: number; precio: number }> = {
+  comun: { monedas: [30, 120], aspecto: 0, color: 0, precio: 350 },
+  raro: { monedas: [80, 260], aspecto: 0.3, color: 0.3, precio: 1200 },
+  legendario: { monedas: [150, 400], aspecto: 0.55, color: 0.45, precio: 3000 },
 }
 export const esTipoCofre = (v: unknown): v is TipoCofre => v === 'comun' || v === 'raro' || v === 'legendario'
 
@@ -185,6 +196,7 @@ async function abonoDelPeriodo(userId: string, periodo: string) {
 
 export async function abonarPago(userId: string, _refId?: string) {
   if (!(await obligacionesAlDia(userId))) return 0
+  await otorgarInsignia(userId, 'todo_al_dia')
   const periodo = await periodoDeCobro(userId)
   const { vigente, veces } = await abonoDelPeriodo(userId, periodo)
   if (vigente) return 0
@@ -211,6 +223,7 @@ export async function revertirAbono(userId: string, motivo: 'ahorro' | 'pago', r
 export async function premiarDeudaSaldada(userId: string, debtId: string) {
   const monedas = (await mover(userId, 'deuda', debtId, ABONOS.deuda.monedas)) ?? 0
   await prisma.userChest.createMany({ data: [{ userId, tipo: 'comun', origen: 'deuda', refId: debtId }], skipDuplicates: true })
+  await otorgarInsignia(userId, 'deuda_saldada')
   return monedas
 }
 
@@ -223,6 +236,7 @@ export async function premiarSemanaLograda(userId: string, refId: string, racha:
   const monedas = (await mover(userId, 'semana', refId, ABONOS.semana.monedas, 'Semana del plan lograda')) ?? 0
   if (monedas > 0) {
     await prisma.user.update({ where: { id: userId }, data: { xpFromJardin: { increment: ABONOS.semana.xp } } })
+    if (racha >= ABONOS.semana.rachaCofre) await otorgarInsignia(userId, 'plan_4_semanas')
     if (racha > 0 && racha % ABONOS.semana.rachaCofre === 0) {
       await prisma.userChest.createMany({ data: [{ userId, tipo: 'comun', origen: 'semanas', refId }], skipDuplicates: true })
     }
@@ -258,6 +272,7 @@ export async function revisarNivel(userId: string) {
     await prisma.user.update({ where: { id: userId }, data: { jardinNivelPremiado: nivel } })
     return
   }
+  if (nivel >= 5) await otorgarInsignia(userId, 'arbol_grande')
   if (nivel <= u.jardinNivelPremiado) return
   for (let n = u.jardinNivelPremiado + 1; n <= nivel; n++) {
     await prisma.userChest.createMany({ data: [{ userId, tipo: 'raro', origen: 'nivel', refId: String(n) }], skipDuplicates: true })
@@ -268,11 +283,13 @@ export async function revisarNivel(userId: string) {
 // ─── Inventario, tienda y equipar ────────────────────────────────────────────
 
 async function inventario(userId: string) {
-  const [filas, plan] = await Promise.all([
+  const [filas, plan, u] = await Promise.all([
     prisma.userCosmetic.findMany({ where: { userId }, select: { tipo: true, clave: true } }),
     resolverPlan(userId).catch(() => null),
+    prisma.user.findUnique({ where: { id: userId }, select: { createdAt: true } }),
   ])
   const tiene = new Set(filas.map(f => `${f.tipo}:${f.clave}`))
+  if (u && u.createdAt < CHANCHITO_INCLUIDO_HASTA) tiene.add('habitante:chanchito')
   const nivel = NIVEL_TIER[plan?.tier ?? 'FREE'] ?? 0
   const posee = (tipo: TipoCosmetico, clave: string) => {
     const ex = exclusivoDe(tipo, clave)
@@ -284,6 +301,8 @@ async function inventario(userId: string) {
 
 function sinExclusivosPerdidos(e: Equipado, posee: (t: TipoCosmetico, c: string) => boolean): Equipado {
   for (const t of RANURAS) if (exclusivoDe(t, e[t]) && !posee(t, e[t])) e[t] = EQUIPADO_INICIAL[t]
+  // Un habitante que no tiene no se ve en la isla
+  e.habitantes = e.habitantes.filter(h => posee('habitante', h))
   return e
 }
 
@@ -296,7 +315,9 @@ function leerEquipado(json: Prisma.JsonValue | null): Equipado {
       if (typeof v === 'string' && precio(t, v) !== undefined) e[t] = v
     }
     if (Array.isArray(o.habitantes)) e.habitantes = [...new Set(o.habitantes.filter((h): h is string => typeof h === 'string' && precio('habitante', h) !== undefined))]
-  }
+    else e.habitantes = ['chanchito']
+  } else e.habitantes = ['chanchito']
+  // Sin nada guardado aún: el chanchito sale si lo tiene (cuentas de antes); sinExclusivosPerdidos lo quita si no
   return e
 }
 
@@ -322,11 +343,28 @@ function ofertaDelDia(userId: string, posee: (t: TipoCosmetico, c: string) => bo
  */
 async function abonarBonoPlan(userId: string) {
   const plan = await resolverPlan(userId).catch(() => null)
-  const pago = !!plan && (plan.fuente === 'contrato' || plan.fuente === 'tienda')
+  // Plan pagado de verdad: el contrato "KIRI FREE" base que crea Authoriza no cuenta (sí el Básico facturado)
+  const pago = !!plan && plan.acceso === 'pago' && (plan.fuente === 'tienda' || (plan.fuente === 'contrato' && (plan.tier !== 'FREE' || plan.isBillable)))
   const monedas = pago ? BONO_PLAN[plan!.tier] ?? 0 : 0
   if (!monedas) return { tier: plan?.tier ?? 'FREE', monedas: 0, abonadas: 0 }
-  const abonadas = (await mover(userId, 'plan', `bono:${plan!.tier}`, monedas, `Bono de bienvenida ${plan!.tier}`)) ?? 0
+  const abonadas = (await mover(userId, 'plan', `bono:${plan!.tier}`, monedas, `Bono de bienvenida ${plan!.planName}`)) ?? 0
+  // Lo que trae además el plan, junto con el bono (una sola vez): PRO a Don Gnomo, PLUS una especie de árbol
+  if (abonadas > 0) await sinFallar('regalo del plan', () => regaloDelPlan(userId, plan!.tier))
   return { tier: plan!.tier, monedas, abonadas }
+}
+
+export async function regaloDelPlan(userId: string, tier: string) {
+  if (tier === 'PRO') {
+    await prisma.userCosmetic.createMany({ data: [{ userId, tipo: 'habitante', clave: 'gnomo', origen: 'plan' }], skipDuplicates: true })
+    // Sale de una vez en la isla
+    const [{ posee }, u] = await Promise.all([inventario(userId), prisma.user.findUnique({ where: { id: userId }, select: { jardinEquipado: true } })])
+    const e = sinExclusivosPerdidos(leerEquipado(u?.jardinEquipado ?? null), posee)
+    if (!e.habitantes.includes('gnomo')) await prisma.user.update({ where: { id: userId }, data: { jardinEquipado: { ...e, habitantes: [...e.habitantes, 'gnomo'] } } })
+  } else if (tier === 'PLUS') {
+    const { posee } = await inventario(userId)
+    const especies = Object.keys(CATALOGO.especie).filter(k => !posee('especie', k))
+    if (especies.length) await prisma.userCosmetic.createMany({ data: [{ userId, tipo: 'especie', clave: especies[randomInt(0, especies.length)], origen: 'plan' }], skipDuplicates: true })
+  }
 }
 
 /**
@@ -373,7 +411,7 @@ export async function estadoTienda(userId: string) {
     monedas: u.monedas,
     oferta: ofertaDelDia(userId, posee),
     // Bono único al pasarse a un plan pago (bonoPlan = lo que da cada plan)
-    plan: { tier: regaloPlan.tier, bono: regaloPlan.monedas, regaloRecibido: regaloPlan.abonadas, bonoPlan: BONO_PLAN },
+    plan: { tier: regaloPlan.tier, bono: regaloPlan.monedas, regaloRecibido: regaloPlan.abonadas, bonoPlan: BONO_PLAN, regaloPlan: REGALO_PLAN },
     // Un exclusivo de un plan que ya no tiene no se ve: la isla vuelve a lo de siempre
     equipado: sinExclusivosPerdidos(leerEquipado(u.jardinEquipado), posee),
     catalogo,
@@ -407,7 +445,7 @@ export async function equipar(userId: string, tipoIn: string, clave: string) {
     const ex = exclusivoDe(tipo, clave)
     throw new EconomiaError(403, ex ? `Es exclusivo de KIRI ${ex}: viene con el plan.` : 'Aún no tienes ese artículo.')
   }
-  const equipado = leerEquipado(u?.jardinEquipado ?? null)
+  const equipado = sinExclusivosPerdidos(leerEquipado(u?.jardinEquipado ?? null), posee)
   // Un habitante se pone o se quita de la isla; el resto reemplaza lo que había en su espacio
   if (tipo === 'habitante') equipado.habitantes = equipado.habitantes.includes(clave) ? equipado.habitantes.filter(h => h !== clave) : [...equipado.habitantes, clave]
   else equipado[tipo] = clave
@@ -475,6 +513,7 @@ export async function regalarCofre(userId: string, amigoId: string, tipo: TipoCo
   })
   const de = yo.primerNombre || yo.nombre.split(' ')[0]
   await recordSemanalAction(userId, 'regalar_cofre')
+  await otorgarInsignia(userId, 'primer_regalo')
   await sinFallar('aviso regalo', async () => {
     const { avisar } = await import('./push.js')
     await avisar(amigoId, { title: `${de} te regaló un cofre ${NOMBRE_COFRE[tipo]}`, body: 'Ábrelo en tu jardín para ver qué te tocó.', tag: 'cofre-regalo', url: '/jardin', tipo: 'cofre-regalo' })
@@ -536,7 +575,7 @@ export async function abrirCofre(userId: string, cofreId: string) {
   if (!regla) throw new EconomiaError(400, 'Cofre inválido.')
 
   const { posee } = await inventario(userId)
-  let monedas = randomInt(regla.monedas[0], regla.monedas[1] + 1)
+  const monedas = randomInt(regla.monedas[0], regla.monedas[1] + 1)
   let articulo: { tipo: TipoCosmetico; clave: string } | null = null
   // Aspecto (especie o accesorio) que no tenga; el común nunca da aspectos
   if (regla.aspecto > 0 && azar() < regla.aspecto) {
@@ -547,8 +586,6 @@ export async function abrirCofre(userId: string, cofreId: string) {
     const pool = Object.keys(CATALOGO.color).filter(k => !posee('color', k) && !exclusivoDe('color', k)).map(clave => ({ tipo: 'color' as const, clave }))
     if (pool.length) articulo = pool[randomInt(0, pool.length)]
   }
-  // Legendario sin nada nuevo que dar (ya lo tiene todo): monedas extra
-  if (!articulo && regla.aspecto >= 1) monedas += regla.extraSiCompleto
 
   const premio = { monedas, articulo }
   await prisma.$transaction(async tx => {

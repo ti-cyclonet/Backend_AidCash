@@ -70,16 +70,19 @@ con sus días de pago; se cambia en Perfil).
  las obligaciones del periodo de cobro +20 (una vez por periodo; pagar una cuota suelta no da monedas),
  saldar una deuda +40 y un cofre común, lograr una semana del plan semanal +15 (cada 4 seguidas, un
  cofre común), subir de nivel un cofre raro. Si borras ese ahorro o pago el mismo día, se devuelven.
- Regar, sacudir y cosechar dan XP, nunca monedas. Al pasarse a KIRI PLUS se reciben 300 monedas y a
- KIRI PRO 500, una sola vez por plan.
+ Regar, sacudir y cosechar dan XP, nunca monedas. Bono de bienvenida al suscribirse, una sola vez por
+ plan: KIRI BÁSICO 150 monedas; KIRI PLUS 300 monedas y un aspecto del árbol (una especie que no
+ tenga); KIRI PRO 400 monedas y Don Gnomo, que aparece de una vez en su isla.
 - Tienda: Habitantes, Árboles (Kiri, Pino, Bonsái, Palmera, Cerezo), Colores de hojas, Accesorios
  (un botón por grupo con vista previa de cada uno: hormigueros hasta casita hongo y mini banco;
  cercas de rejas, piedra, alambre de púas o arbusto; regaderas como cartera que suelta monedas,
  vaso, balde o pistola de agua; frutos con forma de navidad, dulces, estrella, balón, llanta,
  patilla, calabaza, billete o moneda), Cofres y Monedas. Lo que tiene que ver con plata es lo más
  caro. Cada día hay una "Oferta del día" con 30 % de descuento que cambia a medianoche.
-- Habitantes (viven en la isla y reaccionan a tus finanzas reales; se pueden tener varios): Chanchito
- (incluido; engorda con el ahorro del mes y le cae una moneda al ahorrar; de noche duerme, con lluvia
+- Habitantes (viven en la isla y reaccionan a tus finanzas reales; se pueden tener varios; se compran
+ en la tienda y NUNCA salen en cofres; cuestan según lo que hacen: Chanchito 500, Casita de pájaros
+ 1.200 y Don Gnomo 2.000 monedas; quien tenía cuenta antes del 20 de diciembre de 2026 conserva el
+ chanchito que venía incluido): Chanchito (engorda con el ahorro del mes y le cae una moneda al ahorrar; de noche duerme, con lluvia
  salta feliz, con un gasto hormiga se asusta y con la meta del mes cumplida lleva corona), Don Gnomo
  (carga la racha en un cartel y camina por la isla: barre las hojas secas cuando pagas una obligación,
  le lleva la moneda al chanchito cuando ahorras, riega el árbol cuando un amigo te riega, celebra al
@@ -92,8 +95,9 @@ con sus días de pago; se cambia en Perfil).
 - El árbol: en el nivel 1 la semilla se va enterrando a medida que ganas XP y en el nivel 2 sale el
  brote. Las nubes flotan encima del árbol: blancas si no hay nada pendiente, grises si algo vence
  pronto y oscuras con tormenta si hay algo vencido (de noche igual).
-- Cofres: común (350 monedas; 30-120 monedas o un color), raro (1.200; 80-260 monedas o un aspecto o
- habitante) y legendario (3.000; aspecto seguro). También llegan gratis al saldar una deuda (común) y
+- Cofres: común (350 monedas; solo monedas, 30-120), raro (1.200; 80-260 monedas y a veces un
+ accesorio o aspecto, o un color) y legendario (3.000; 150-400 monedas y más probabilidad de aspecto,
+ accesorio o color, que puede tocar o no). Cada cofre muestra sus probabilidades en la tienda. También llegan gratis al saldar una deuda (común) y
  al subir de nivel (raro). Se pueden regalar a un amigo de Social desde la tienda o desde su tarjeta
  ("Regalarle un cofre"): se paga con tus monedas y él lo abre en su jardín. Aparecen en la isla y se
  abren tocándolos; el premio lo sortea el servidor. Ningún cofre se vende por dinero real.
@@ -114,6 +118,12 @@ con sus días de pago; se cambia en Perfil).
  amigo desde la tienda del Jardín (+40 XP) y hacer una conexión nueva en Social (+40 XP).
 - Racha: toca la racha (arriba en Jardín, Misiones o el Inicio) para ver los últimos 7 días, tu mejor
  racha y las 14 insignias de racha (1, 3, 5, 7, 10, 14, 21, 30, 50, 60, 100, 150, 200 y 365 días; +50 XP cada una).
+- Insignias por logros (+50 XP cada una, una sola vez): Primer sueldo (registrar un sueldo), Todo al
+ día (quedar al día con las obligaciones del periodo), Deuda saldada, Cerca completa (fondo de
+ emergencia al 100 %), Un mes en plan (4 semanas del plan logradas seguidas), Meta cumplida (llenar
+ un bolsillo hasta su meta), Buen vecino (regar a amigos en 7 días distintos), Árbol grande (nivel 5),
+ Detallista (regalar un cofre) y Semana sin hormigas (semana del plan lograda con gastos hormiga
+ bajo el 15 % de lo planeado). Se ven en la pantalla de la racha.
 - Capullos de la racha: cuelgan de las ramas del árbol 3D. Si un día no entra a Kiri, un capullo se abre
  (sale una mariposa) y la racha sigue; ese día no suma XP. KIRI PLUS trae 1 por semana y KIRI PRO 2
  (vuelven el lunes, no se acumulan); KIRI BÁSICO no trae, pero cada amigo invitado que empieza a usar Kiri

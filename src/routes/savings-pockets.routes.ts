@@ -7,6 +7,7 @@ import { checkLimit } from '../middleware/limit-enforcement.js'
 import { planPocketDeduction, planPocketCredit } from '../lib/wallet.js'
 import { recordOnboardingAction } from '../lib/missions.js'
 import { abonarAhorro, sinFallar } from '../lib/economia.js'
+import { otorgarInsignia } from '../lib/insignias.js'
 import type { SavingsPocket, Prisma } from '@prisma/client'
 
 const router = Router()
@@ -197,6 +198,8 @@ router.post('/:id/deposit', validate(pocketTxSchema), async (req: Request, res: 
     await recordOnboardingAction(userId, 'registrar_ahorro')
     // Monedas del árbol por ahorrar (+15, tope diario); la referencia es la fila del historial
     if (ahorroId) { const ref = ahorroId; await sinFallar('ahorro en bolsillo', () => abonarAhorro(userId, ref)) }
+    // Primera meta de un bolsillo cumplida
+    if (Number(updatedPocket.meta) > 0 && Number(updatedPocket.montoActual) >= Number(updatedPocket.meta)) await otorgarInsignia(userId, 'primera_meta')
 
     res.json({ pocket: serializePocket(updatedPocket) })
   } catch (error) {
