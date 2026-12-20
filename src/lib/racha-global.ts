@@ -89,7 +89,8 @@ export async function rachaGlobal(userId: string): Promise<RachaGlobal> {
   }
   const c = cache
   return {
-    top: c.top.map((p, i) => ({ ...p, esYo: c.ids[i] === userId })),
+    // Tu fila siempre con tu racha de ahora (el resto puede ser de hace un minuto)
+    top: c.top.map((p, i) => (c.ids[i] === userId ? { ...p, esYo: true, racha: Math.max(p.racha, miRacha) } : { ...p, esYo: false })),
     yo: { puesto, racha: miRacha, mejor: yo?.streakMejor ?? 0 },
     // Tu propia cuenta siempre cuenta en el total (el ranking en caché puede ser de hace un minuto)
     comunidad: { ...c.comunidad, conRacha: Math.max(c.comunidad.conRacha, puesto ?? 0) },
