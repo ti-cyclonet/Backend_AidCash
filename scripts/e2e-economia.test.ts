@@ -102,13 +102,13 @@ async function main() {
     const antesCofre = t.monedas
     const pc = await eco.abrirCofre(id, comun.id)
     t = await eco.estadoTienda(id)
-    check('Cofre común: 30–120 monedas y nada más', pc.monedas >= 30 && pc.monedas <= 120 && !pc.articulo && t.monedas === antesCofre + pc.monedas, pc)
+    check('Cofre común: 80–180 monedas y nada más', pc.monedas >= 80 && pc.monedas <= 180 && !pc.articulo && t.monedas === antesCofre + pc.monedas, pc)
     check('Un cofre no se abre dos veces → 409', await err(() => eco.abrirCofre(id, comun.id)) === 409)
     const antesLeg = (await eco.estadoTienda(id)).monedas
     const leg = await eco.comprarCofre(id, 'legendario')
     check('Comprar un cofre legendario cuesta 1.400', (await eco.estadoTienda(id)).monedas === antesLeg - 1400)
     const pl = await eco.abrirCofre(id, leg.id)
-    check('Cofre legendario: 150–400 monedas y, si toca, un aspecto o color (nunca un habitante)', pl.monedas >= 150 && pl.monedas <= 400 && pl.articulo?.tipo !== 'habitante', pl)
+    check('Cofre legendario: 550–1.200 monedas y, si toca, un aspecto o color (nunca un habitante)', pl.monedas >= 550 && pl.monedas <= 1200 && pl.articulo?.tipo !== 'habitante', pl)
     let habitanteEnCofre = false
     for (let i = 0; i < 12; i++) {
       await prisma.user.update({ where: { id }, data: { monedas: { increment: 3000 } } })
@@ -117,6 +117,10 @@ async function main() {
       if (p.articulo?.tipo === 'habitante') habitanteEnCofre = true
     }
     check('Ningún cofre suelta habitantes (12 abiertos)', !habitanteEnCofre)
+    check('En promedio ningún cofre devuelve más de lo que cuesta', Object.values(eco.COFRES).every(c => (c.monedas[0] + c.monedas[1]) / 2 < c.precio), eco.COFRES)
+    const recibidos = await eco.cofresRecibidosPendientes(id)
+    await eco.comprarCofre(id, 'comun')
+    check('El aviso de cofre nuevo no cuenta los comprados', (await eco.cofresRecibidosPendientes(id)).length === recibidos.length && recibidos.every(c => c.origen !== 'compra'), recibidos)
 
     // ── Datos raros en lo equipado ──
     await prisma.user.update({ where: { id }, data: { jardinEquipado: { especie: 'inventada', habitantes: ['gato-falso', 'gnomo', 7] } } })
@@ -161,7 +165,7 @@ async function main() {
       check('…y gano la insignia "Detallista"', !!(await prisma.userBadge.findUnique({ where: { userId_badgeId: { userId: id, badgeId: 'primer_regalo' } } })))
       check('Regalar sin saldo → 402', await err(() => eco.regalarCofre(id, amigo.id, 'legendario')) === 402)
       const premio = await eco.abrirCofre(amigo.id, r.id)
-      check('Ella abre el cofre regalado (el premio es suyo)', premio.monedas >= 80 && (await eco.estadoTienda(amigo.id)).monedas === premio.monedas, premio)
+      check('Ella abre el cofre regalado (el premio es suyo)', premio.monedas >= 200 && premio.monedas <= 500 && (await eco.estadoTienda(amigo.id)).monedas === premio.monedas, premio)
     } finally { await prisma.user.delete({ where: { id: amigo.id } }).catch(() => {}) }
   } catch (e) {
     console.error('ERROR', e)

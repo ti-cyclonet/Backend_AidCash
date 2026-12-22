@@ -117,11 +117,14 @@ export const ABONOS = {
 type TipoCofre = 'comun' | 'raro' | 'legendario'
 /* Todos se compran con monedas (y se pueden regalar); el raro y el legendario valen más.
    2026-12: el común da solo monedas; el raro puede traer un accesorio o un color; el
-   legendario, más monedas y más probabilidad de aspecto, accesorio o color (puede no tocar). */
+   legendario, más monedas y más probabilidad de aspecto, accesorio o color (puede no tocar).
+   El promedio de monedas devuelve parte del precio (87 % el común, que solo trae monedas; 64 %
+   el raro y 63 % el legendario, que además pueden traer algo). Nunca debe llegar al precio:
+   si no, comprar cofres sería una fábrica de monedas. */
 export const COFRES: Record<TipoCofre, { monedas: [number, number]; aspecto: number; color: number; precio: number }> = {
-  comun: { monedas: [30, 120], aspecto: 0, color: 0, precio: 150 },
-  raro: { monedas: [80, 260], aspecto: 0.3, color: 0.3, precio: 550 },
-  legendario: { monedas: [150, 400], aspecto: 0.55, color: 0.45, precio: 1400 },
+  comun: { monedas: [80, 180], aspecto: 0, color: 0, precio: 150 },
+  raro: { monedas: [200, 500], aspecto: 0.3, color: 0.3, precio: 550 },
+  legendario: { monedas: [550, 1200], aspecto: 0.55, color: 0.45, precio: 1400 },
 }
 export const esTipoCofre = (v: unknown): v is TipoCofre => v === 'comun' || v === 'raro' || v === 'legendario'
 
@@ -543,16 +546,16 @@ export async function regalarCofre(userId: string, amigoId: string, tipo: TipoCo
 }
 
 /**
- * Cofres que le regalaron y aún no abre, con quién se los regaló. Lo usa el
- * aviso de bienvenida del cofre (al entrar a la app sale el cofre con su
- * animación). Es una consulta liviana: no pasa por estadoTienda, que abona el
- * bono del plan y revisa el nivel.
+ * Cofres que recibió (regalados o ganados) y aún no abre, con su origen y quién
+ * se los regaló. Lo usa el aviso de cofre nuevo (sale el cofre con su animación).
+ * Los que compró no cuentan: esos ya los vio al comprarlos. Es una consulta
+ * liviana: no pasa por estadoTienda, que abona el bono del plan y revisa el nivel.
  */
-export async function cofresRegaladosPendientes(userId: string) {
+export async function cofresRecibidosPendientes(userId: string) {
   const cofres = await prisma.userChest.findMany({
-    where: { userId, estado: 'pendiente', origen: 'regalo' },
+    where: { userId, estado: 'pendiente', origen: { not: 'compra' } },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, tipo: true, createdAt: true, regalador: { select: { primerNombre: true, nombre: true } } },
+    select: { id: true, tipo: true, origen: true, createdAt: true, regalador: { select: { primerNombre: true, nombre: true } } },
   })
   return cofres.map(({ regalador, ...c }) => ({ ...c, de: regalador ? (regalador.primerNombre || regalador.nombre.split(' ')[0]) : null }))
 }

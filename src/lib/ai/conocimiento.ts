@@ -100,8 +100,8 @@ con sus días de pago; se cambia en Perfil).
 - El árbol: en el nivel 1 la semilla se va enterrando a medida que ganas XP y en el nivel 2 sale el
  brote. Las nubes flotan encima del árbol: blancas si no hay nada pendiente, grises si algo vence
  pronto y oscuras con tormenta si hay algo vencido (de noche igual).
-- Cofres: común (150 monedas; solo monedas, 30-120), raro (550; 80-260 monedas y a veces un
- accesorio o aspecto, o un color) y legendario (1.400; 150-400 monedas y más probabilidad de aspecto,
+- Cofres: común (150 monedas; solo monedas, 80-180), raro (550; 200-500 monedas y a veces un
+ accesorio o aspecto, o un color) y legendario (1.400; 550-1.200 monedas y más probabilidad de aspecto,
  accesorio o color, que puede tocar o no). Cada cofre muestra sus probabilidades en la tienda. También llegan gratis al saldar una deuda (común) y
  al subir de nivel (raro). Se pueden regalar a un amigo de Social desde la tienda o desde su tarjeta
  ("Regalarle un cofre"): se paga con tus monedas y él lo abre en su jardín. Aparecen en la isla y se
