@@ -3,17 +3,22 @@
  * Kiri Finance — Economía del Árbol 3D (monedas, tienda y cofres)
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * El juego premia lo que el usuario hace con su plata, no tocar la pantalla, y
- * llegar a lo caro cuesta (balance 2026-11):
- *  - Ahorrar: +10 monedas (máx. 2 al día). Quedar al día con TODAS las
- *    obligaciones del periodo de cobro: +20, una vez por periodo (pagar una
- *    cuota suelta ya no da monedas). Si ese ahorro o pago se elimina el mismo
+ * El juego premia lo que el usuario hace con su plata (balance 2026-12-21: antes
+ * se ganaba muy poco y casi todo quedaba lejos; ahora alguien constante junta
+ * unas 1.000 monedas al mes y lo más caro cuesta uno o dos meses):
+ *  - Ahorrar: +15 monedas (máx. 2 al día). Quedar al día con TODAS las
+ *    obligaciones del periodo de cobro: +50, una vez por periodo (pagar una
+ *    cuota suelta no da monedas). Si ese ahorro o pago se elimina el mismo
  *    día, las monedas se revierten.
- *  - Saldar una deuda: +40 y un cofre común, una sola vez por deuda.
- *  - Semana del plan lograda: +15 (lib/plan-semanal.ts).
+ *  - Saldar una deuda: +100 y un cofre común, una sola vez por deuda.
+ *  - Semana del plan lograda: +30 (lib/plan-semanal.ts).
+ *  - Misiones: cada una da sus monedas al reclamarla, y hacer todas las del día
+ *    da un extra (lib/missions.ts, MONEDAS_MISION).
+ *  - Un amigo invitado que ya usa Kiri: +250 y un cofre raro (lib/referidos.ts).
  *  - Subir de nivel: un cofre raro por nivel (desde el nivel que tenía al
  *    estrenar la economía: no hay cofres retroactivos).
- *  - Regar, sacudir y cosechar dan solo XP (lib/jardin-juego.ts), nunca monedas.
+ *  - Regar, sacudir y cosechar dan XP (lib/jardin-juego.ts); monedas solo si son
+ *    la misión del día.
  *  - Pasarse a un plan PAGO da un bono de bienvenida, UNA sola vez por plan
  *    (2026-12): KIRI BÁSICO 150 monedas; KIRI PLUS 300 y un aspecto del árbol;
  *    KIRI PRO 400 y Don Gnomo. Las pruebas y los meses ganados con invitados no lo dan.
@@ -25,6 +30,10 @@
  *    tener varios a la vez. Cuestan según lo que hacen (el chanchito es el más
  *    barato y Don Gnomo el más caro) y NUNCA salen en cofres. Quien ya tenía el
  *    chanchito cuando venía incluido lo conserva.
+ *  - Aspectos de los habitantes (2026-12-21): ropa para Don Gnomo y el chanchito y
+ *    casas para los pájaros. Solo se compran si ya se tiene ese habitante, y no
+ *    salen en cofres ni en la oferta del día. El policía y el banquero son los más
+ *    caros porque además hacen algo propio en la isla.
  *
  * Todo vive aquí: precios, inventario, lo equipado y el sorteo de los cofres.
  * El cliente solo anima. Cada abono queda en CoinLedger con su motivo y su
@@ -33,7 +42,8 @@
 import { createHash, randomInt, randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../config/database.js'
-import { todayPeriodo, recordSemanalAction } from './missions.js'
+import { mover } from './monedas.js'
+import { MONEDAS_DIA_COMPLETO, MONEDAS_MISION, todayPeriodo, recordSemanalAction } from './missions.js'
 import { xpDelArbol } from './jardin-juego.js'
 import { resolverPlan } from './planes.js'
 import { getPeriodo } from './period.js'
@@ -44,14 +54,18 @@ import { otorgarInsignia } from './insignias.js'
 
 /* Lo que tiene que ver con plata (billetes, monedas, mini banco, cartera, reja dorada) es lo más caro */
 export const CATALOGO = {
-  especie: { kiri: 0, pino: 1200, bonsai: 1600, palmera: 1800, cerezo: 2200 },
-  color: { auto: 0, esmeralda: 400, menta: 400, bosque: 400, otono: 500, coral: 500, turquesa: 550, sakura: 550, lavanda: 600, morado: 600, noche: 600, carmesi: 700, blanco: 700, atardecer: 850, dorado: 1500, aurora: 0, diamante: 0 },
-  hormiguero: { arena: 0, arcilla: 300, piedra: 400, musgo: 450, hongo: 1100, banco: 2600 },
-  cerca: { blanca: 0, madera: 400, bambu: 550, puas: 650, piedra: 800, seto: 850, reja: 1000, dorada: 2800 },
-  regadera: { azul: 0, vaso: 300, balde: 400, pistola: 900, dorada: 1800, cartera: 2800 },
-  frutos: { auto: 0, patilla: 450, calabaza: 450, llanta: 500, balon: 550, dulces: 600, estrella: 650, navidad: 700, moneda: 2400, billete: 3000 },
+  especie: { kiri: 0, pino: 700, bonsai: 900, palmera: 1100, cerezo: 1400 },
+  color: { auto: 0, esmeralda: 200, menta: 200, bosque: 200, otono: 250, coral: 250, turquesa: 300, sakura: 300, lavanda: 300, morado: 300, noche: 350, carmesi: 350, blanco: 400, atardecer: 500, dorado: 900, aurora: 0, diamante: 0 },
+  hormiguero: { arena: 0, arcilla: 150, piedra: 200, musgo: 250, hongo: 600, banco: 1500 },
+  cerca: { blanca: 0, madera: 200, bambu: 300, puas: 350, piedra: 450, seto: 500, reja: 600, dorada: 1600 },
+  regadera: { azul: 0, vaso: 150, balde: 200, pistola: 500, dorada: 1000, cartera: 1600 },
+  frutos: { auto: 0, patilla: 250, calabaza: 250, llanta: 250, balon: 300, dulces: 350, estrella: 350, navidad: 400, moneda: 1300, billete: 1700 },
   /* por lo que hace cada uno en la isla (2026-12): el chanchito es el más barato y Don Gnomo el más caro */
-  habitante: { chanchito: 500, pajaros: 1200, gnomo: 2000 },
+  habitante: { chanchito: 300, pajaros: 750, gnomo: 1200 },
+  /* ropa y casas de los habitantes: el policía y el banquero valen más porque hacen algo propio en la isla */
+  aspectoGnomo: { clasico: 0, granjero: 400, gnoma: 500, policia: 1000, banquero: 1400 },
+  aspectoChanchito: { rosa: 0, mono: 250, heroe: 500, ejecutivo: 800, oro: 1300 },
+  aspectoPajaros: { clasica: 0, flores: 300, faro: 500, castillo: 750, banco: 1200 },
 } as const
 export type TipoCosmetico = keyof typeof CATALOGO
 
@@ -68,12 +82,18 @@ const NIVEL_TIER: Record<string, number> = { FREE: 0, PLUS: 1, PRO: 2 }
 export const TIPOS = Object.keys(CATALOGO) as TipoCosmetico[]
 /** Los "aspectos" que puede soltar un cofre raro o legendario (los colores van aparte). Los habitantes no salen en cofres. */
 const TIPOS_ASPECTO: TipoCosmetico[] = ['especie', 'hormiguero', 'cerca', 'regadera', 'frutos']
+/** Aspectos que solo sirven si se tiene ese habitante. */
+export const ASPECTO_DE: Partial<Record<TipoCosmetico, { habitante: string; nombre: string }>> = {
+  aspectoGnomo: { habitante: 'gnomo', nombre: 'Don Gnomo' },
+  aspectoChanchito: { habitante: 'chanchito', nombre: 'el Chanchito' },
+  aspectoPajaros: { habitante: 'pajaros', nombre: 'la Casita de pájaros' },
+}
 /** Los habitantes no ocupan un espacio único: se pueden tener varios en la isla a la vez. */
 type Ranura = Exclude<TipoCosmetico, 'habitante'>
 const RANURAS = TIPOS.filter((t): t is Ranura => t !== 'habitante')
 
 export type Equipado = Record<Ranura, string> & { habitantes: string[] }
-export const EQUIPADO_INICIAL: Equipado = { especie: 'kiri', color: 'auto', hormiguero: 'arena', cerca: 'blanca', regadera: 'azul', frutos: 'auto', habitantes: [] }
+export const EQUIPADO_INICIAL: Equipado = { especie: 'kiri', color: 'auto', hormiguero: 'arena', cerca: 'blanca', regadera: 'azul', frutos: 'auto', aspectoGnomo: 'clasico', aspectoChanchito: 'rosa', aspectoPajaros: 'clasica', habitantes: [] }
 /** El chanchito venía incluido hasta esta fecha: quien ya tenía cuenta lo conserva. */
 const CHANCHITO_INCLUIDO_HASTA = new Date('2026-12-20T05:00:00.000Z')
 
@@ -84,24 +104,24 @@ export const REGALO_PLAN: Record<string, string> = { PLUS: 'Un aspecto del árbo
 const DESCUENTO_OFERTA = 0.3
 
 export const ABONOS = {
-  ahorro: { monedas: 10, maxDia: 2 },
+  ahorro: { monedas: 15, maxDia: 2 },
   // Pagar TODAS las obligaciones del periodo de cobro: una vez por periodo (ya no se paga por cada cuota)
-  obligaciones: { monedas: 20 },
-  deuda: { monedas: 40 },
+  obligaciones: { monedas: 50 },
+  deuda: { monedas: 100 },
   // Plan semanal: semana lograda (lib/plan-semanal.ts)
-  semana: { monedas: 15, xp: 20, rachaCofre: 4 },
+  semana: { monedas: 30, xp: 20, rachaCofre: 4 },
   // Invita y gana: por cada amigo que ya usa Kiri (lib/referidos.ts)
-  amigo: { monedas: 150 },
+  amigo: { monedas: 250 },
 } as const
 
 type TipoCofre = 'comun' | 'raro' | 'legendario'
-/* Todos se compran con monedas (y se pueden regalar); el raro y el legendario son caros.
+/* Todos se compran con monedas (y se pueden regalar); el raro y el legendario valen más.
    2026-12: el común da solo monedas; el raro puede traer un accesorio o un color; el
    legendario, más monedas y más probabilidad de aspecto, accesorio o color (puede no tocar). */
 export const COFRES: Record<TipoCofre, { monedas: [number, number]; aspecto: number; color: number; precio: number }> = {
-  comun: { monedas: [30, 120], aspecto: 0, color: 0, precio: 350 },
-  raro: { monedas: [80, 260], aspecto: 0.3, color: 0.3, precio: 1200 },
-  legendario: { monedas: [150, 400], aspecto: 0.55, color: 0.45, precio: 3000 },
+  comun: { monedas: [30, 120], aspecto: 0, color: 0, precio: 150 },
+  raro: { monedas: [80, 260], aspecto: 0.3, color: 0.3, precio: 550 },
+  legendario: { monedas: [150, 400], aspecto: 0.55, color: 0.45, precio: 1400 },
 }
 export const esTipoCofre = (v: unknown): v is TipoCofre => v === 'comun' || v === 'raro' || v === 'legendario'
 
@@ -129,16 +149,6 @@ const precio = (tipo: TipoCosmetico, clave: string): number | undefined => (CATA
 
 // ─── Abonos y reversos ───────────────────────────────────────────────────────
 
-/** Mueve monedas y deja la fila en el libro. null si esa referencia ya se abonó. */
-async function mover(userId: string, motivo: string, refId: string, delta: number, detalle?: string, tx: Prisma.TransactionClient = prisma) {
-  /* skipDuplicates: si esa referencia ya se abonó no inserta nada (sin ensuciar el log con errores) */
-  const r = await tx.coinLedger.createMany({ data: [{ userId, motivo, refId, delta, fecha: todayPeriodo(), detalle }], skipDuplicates: true })
-  if (r.count === 0) return null
-  if (delta >= 0) await tx.user.update({ where: { id: userId }, data: { monedas: { increment: delta } } })
-  else await tx.$executeRaw`UPDATE "users" SET "monedas" = GREATEST(0, "monedas" + ${delta}) WHERE "id" = ${userId}`
-  return delta
-}
-
 /** Cuántos abonos de ese motivo van hoy, sin contar los revertidos. */
 async function abonosDeHoy(userId: string, motivo: 'ahorro') {
   const fecha = todayPeriodo()
@@ -160,7 +170,7 @@ export const abonarAhorro = (userId: string, refId: string) => abonarConTope(use
 /**
  * Obligaciones del periodo: se revisa después de cada pago (cuota de deuda o
  * gasto fijo, manual o automático). Cuando ya no queda ninguna pendiente en el
- * periodo de cobro del usuario, gana +20 monedas, una sola vez por periodo.
+ * periodo de cobro del usuario, gana sus monedas, una sola vez por periodo.
  * Si deshace un pago el mismo día y vuelve a quedar algo pendiente, se le
  * quitan (y las recupera al volver a ponerse al día).
  */
@@ -219,7 +229,7 @@ export async function revertirAbono(userId: string, motivo: 'ahorro' | 'pago', r
   return (await mover(userId, 'reverso', `${motivo}:${refId}`, -fila.delta, 'Movimiento eliminado')) ?? 0
 }
 
-/** Deuda saldada por completo: +30 monedas y un cofre común, una sola vez por deuda. */
+/** Deuda saldada por completo: monedas y un cofre común, una sola vez por deuda. */
 export async function premiarDeudaSaldada(userId: string, debtId: string) {
   const monedas = (await mover(userId, 'deuda', debtId, ABONOS.deuda.monedas)) ?? 0
   await prisma.userChest.createMany({ data: [{ userId, tipo: 'comun', origen: 'deuda', refId: debtId }], skipDuplicates: true })
@@ -228,7 +238,7 @@ export async function premiarDeudaSaldada(userId: string, debtId: string) {
 }
 
 /**
- * Semana del plan cumplida (gastó lo planeado o menos): +5 monedas y XP para el
+ * Semana del plan cumplida (gastó lo planeado o menos): monedas y XP para el
  * árbol, una sola vez por semana (refId = "periodo#semana"). Cada 4 semanas
  * logradas seguidas llega además un cofre común.
  */
@@ -245,7 +255,7 @@ export async function premiarSemanaLograda(userId: string, refId: string, racha:
   return monedas
 }
 
-/** Un amigo invitado ya usa Kiri: +150 monedas y un cofre raro, una sola vez por amigo. */
+/** Un amigo invitado ya usa Kiri: monedas y un cofre raro, una sola vez por amigo. */
 export async function premiarAmigoActivo(userId: string, amigoId: string) {
   const monedas = (await mover(userId, 'amigo', amigoId, ABONOS.amigo.monedas, 'Amigo invitado')) ?? 0
   await prisma.userChest.createMany({ data: [{ userId, tipo: 'raro', origen: 'invitado', refId: amigoId }], skipDuplicates: true })
@@ -327,7 +337,7 @@ function leerEquipado(json: Prisma.JsonValue | null): Equipado {
  * al siguiente artículo si compra justo el de la oferta.
  */
 function ofertaDelDia(userId: string, posee: (t: TipoCosmetico, c: string) => boolean, fecha = todayPeriodo()) {
-  const todos = TIPOS.flatMap(t => Object.entries(CATALOGO[t]).filter(([, p]) => p > 0).map(([clave, p]) => ({ tipo: t, clave, precioNormal: p as number })))
+  const todos = TIPOS.filter(t => !ASPECTO_DE[t]).flatMap(t => Object.entries(CATALOGO[t]).filter(([, p]) => p > 0).map(([clave, p]) => ({ tipo: t, clave, precioNormal: p as number })))
   const n = parseInt(createHash('sha256').update(`${userId}:${fecha}`).digest('hex').slice(0, 8), 16)
   for (let i = 0; i < todos.length; i++) {
     const o = todos[(n + i) % todos.length]
@@ -427,9 +437,18 @@ export async function estadoTienda(userId: string) {
       ahorro: { monedas: ABONOS.ahorro.monedas, maxDia: ABONOS.ahorro.maxDia, hoy: ahorrosHoy },
       obligaciones: { monedas: ABONOS.obligaciones.monedas, ganadasEstePeriodo: !!obligPeriodo.vigente },
       deuda: { monedas: ABONOS.deuda.monedas },
+      semana: { monedas: ABONOS.semana.monedas },
+      amigo: { monedas: ABONOS.amigo.monedas },
+      // Lo que dan las misiones, de la que menos a la que más
+      misiones: {
+        diaria: [Math.min(...monedasDiarias()), Math.max(...monedasDiarias())], diaCompleto: MONEDAS_DIA_COMPLETO,
+        semanal: MONEDAS_MISION.nueva_conexion, primerosPasos: MONEDAS_MISION.registrar_ahorro,
+      },
     },
   }
 }
+
+const monedasDiarias = () => (['gasto_hormiga', 'pagar_obligacion', 'categorizar', 'regar_arbol', 'sacudir_50', 'regar_amigo'] as const).map(k => MONEDAS_MISION[k])
 
 function validar(tipo: string, clave: string): { tipo: TipoCosmetico; precio: number } {
   if (!TIPOS.includes(tipo as TipoCosmetico)) throw new EconomiaError(400, 'Ese artículo no existe.')
@@ -460,6 +479,8 @@ export async function comprar(userId: string, tipoIn: string, clave: string) {
   if (normal === 0) return equipar(userId, tipo, clave)
   const { posee } = await inventario(userId)
   if (posee(tipo, clave)) throw new EconomiaError(409, 'Ya tienes ese artículo.')
+  const de = ASPECTO_DE[tipo]
+  if (de && !posee('habitante', de.habitante)) throw new EconomiaError(403, `Primero necesitas a ${de.nombre} en tu isla.`)
   // La oferta del día se cobra con su descuento (el precio siempre lo decide el servidor)
   const oferta = ofertaDelDia(userId, posee)
   const p = oferta && oferta.tipo === tipo && oferta.clave === clave ? oferta.precio : normal

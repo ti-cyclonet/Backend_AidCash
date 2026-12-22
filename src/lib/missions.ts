@@ -18,6 +18,7 @@
  */
 
 import { prisma } from '../config/database.js'
+import { mover } from './monedas.js'
 import { abrirCapullos } from './capullos.js'
 import { pushMissionReady, pushBadgeUnlocked, avisar } from './push.js'
 
@@ -152,7 +153,24 @@ export const REFERRAL_PERIODO = 'referidos'
 
 const ONBOARDING_REWARD_XP = 25
 
+/**
+ * Monedas que da cada misión al reclamarla (2026-12-21), además de su XP: es la
+ * forma más constante de ganar monedas para la tienda del Jardín. Las diarias
+ * que mueven la plata o acompañan a un amigo dan más que las de tocar el árbol.
+ */
+export const MONEDAS_MISION: Record<MissionKey, number> = {
+  gasto_hormiga: 10, pagar_obligacion: 15, categorizar: 10, regar_arbol: 5, sacudir_50: 5, regar_amigo: 10,
+  racha_semanal: 50, regalar_cofre: 50, nueva_conexion: 50,
+  registrar_obligacion: 30, registrar_ingreso_real: 30, registrar_ahorro: 30, invitar_amigo: 30,
+  primer_gasto: 30, primer_riego: 30, primera_conexion: 30,
+  referido_1: 50, referido_3: 150, referido_5: 250, referido_10: 500, referido_25: 1000,
+}
+/** Extra por reclamar todas las misiones del día. */
+export const MONEDAS_DIA_COMPLETO = 15
+
 export interface MissionView {
+  /** Monedas que da al reclamarla */
+  monedas: number
   key: MissionKey
   title: string
   desc: string
@@ -461,7 +479,7 @@ export async function getReferralMissionsForUser(userId: string): Promise<{ misi
       if (!row.claimedAt && row.progress !== real) {
         row = await prisma.missionProgress.update({ where: { id: row.id }, data: { progress: real } })
       }
-      return { key: m.key, title: m.title, desc: `${m.desc} · +${m.rewardXp} XP`, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt }
+      return { key: m.key, monedas: MONEDAS_MISION[m.key], title: m.title, desc: `${m.desc} · +${m.rewardXp} XP`, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt }
     })
   )
   return { misiones, referidos: total }
@@ -472,7 +490,7 @@ export async function getOnboardingMissionsForUser(userId: string): Promise<Miss
   const fila = await asegurarFilas(userId, ONBOARDING_CATALOG.map(m => ({ key: m.key, periodo: ONBOARDING_PERIODO, target: m.target })))
   return ONBOARDING_CATALOG.map(m => {
     const row = fila(m.key, ONBOARDING_PERIODO)
-    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: m.href }
+    return { key: m.key, monedas: MONEDAS_MISION[m.key], title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: m.href }
   })
 }
 
@@ -493,11 +511,11 @@ export async function getMissionsForUser(userId: string): Promise<{ daily: Missi
   ])
   const daily = deHoy.map(m => {
     const row = fila(m.key, periodo)
-    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: HREF_MISION[m.key] }
+    return { key: m.key, monedas: MONEDAS_MISION[m.key], title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: HREF_MISION[m.key] }
   })
   const extras: MissionView[] = SEMANAL_CATALOG.map(m => {
     const row = fila(m.key, semana)
-    return { key: m.key, title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: HREF_MISION[m.key] }
+    return { key: m.key, monedas: MONEDAS_MISION[m.key], title: m.title, desc: m.desc, icon: m.icon, target: m.target, progress: row.progress, claimed: !!row.claimedAt, href: HREF_MISION[m.key] }
   })
 
   const week = weekPeriodo()
@@ -517,6 +535,7 @@ export async function getMissionsForUser(userId: string): Promise<{ daily: Missi
 
   const weekly: MissionView = {
     key: WEEKLY_MISSION.key,
+    monedas: MONEDAS_MISION[WEEKLY_MISSION.key],
     title: WEEKLY_MISSION.title,
     desc: WEEKLY_MISSION.desc,
     icon: WEEKLY_MISSION.icon,
@@ -570,6 +589,10 @@ export interface RewardResult {
   amount: number
   label: string
   icon: string
+  /** Monedas ganadas (con el extra del día, si fue la última) */
+  monedas: number
+  /** Extra por completar todas las del día; 0 si no aplica */
+  bonoDia: number
 }
 
 export type ClaimResult =
@@ -580,6 +603,7 @@ export type ClaimResult =
  * Reclama una misión: valida progreso/estado contra la base de datos (nunca lo
  * que diga el cliente), elige la recompensa (aleatoria para diarias, fija y
  * mayor para la semanal), la aplica al usuario y deja constancia en RewardClaim.
+ * Además abona las monedas de la misión y, si era la última de hoy, el extra del día.
  */
 export async function claimMission(userId: string, missionKey: MissionKey): Promise<ClaimResult> {
   const isWeekly = missionKey === WEEKLY_MISSION.key
@@ -613,19 +637,32 @@ export async function claimMission(userId: string, missionKey: MissionKey): Prom
           : pickReward()
   const finalAmount = picked.type === 'xp' && boostActive ? picked.amount * 2 : picked.amount
 
-  await prisma.$transaction([
-    prisma.missionProgress.update({ where: { id: row.id }, data: { claimedAt: new Date() } }),
-    prisma.rewardClaim.create({
-      data: { userId, missionKey, periodo, rewardType: picked.type, rewardValue: finalAmount },
-    }),
-    prisma.user.update({
+  const monedas = MONEDAS_MISION[missionKey]
+  // ¿Con esta completa todas las de hoy? (las que le tocaron en el sorteo)
+  const esDiaria = periodo === todayPeriodo()
+  let otrasDeHoy: MissionKey[] = []
+  if (esDiaria) {
+    const amigos = await prisma.connection.count({ where: { status: 'ACCEPTED', OR: [{ requesterId: userId }, { addresseeId: userId }] } })
+    otrasDeHoy = misionesDeHoy(userId, amigos > 0, periodo).map(m => m.key).filter(k => k !== missionKey)
+  }
+  const bonoDia = await prisma.$transaction(async tx => {
+    // Solo una petición la reclama aunque toque dos veces
+    const marca = await tx.missionProgress.updateMany({ where: { id: row.id, claimedAt: null }, data: { claimedAt: new Date() } })
+    if (marca.count === 0) return null
+    await tx.rewardClaim.create({ data: { userId, missionKey, periodo, rewardType: picked.type, rewardValue: finalAmount } })
+    await tx.user.update({
       where: { id: userId },
       data:
         picked.type === 'xp'
           ? { xpFromMissions: { increment: finalAmount } }
           : { xpBoostExpiresAt: new Date(Date.now() + finalAmount * 60 * 60 * 1000) },
-    }),
-  ])
+    })
+    await mover(userId, 'mision', `${missionKey}:${periodo}`, monedas, entry.title, tx)
+    if (!otrasDeHoy.length) return 0
+    const hechas = await tx.missionProgress.count({ where: { userId, periodo, missionKey: { in: otrasDeHoy }, claimedAt: { not: null } } })
+    return hechas < otrasDeHoy.length ? 0 : (await mover(userId, 'mision', `dia:${periodo}`, MONEDAS_DIA_COMPLETO, 'Todas las misiones del día', tx)) ?? 0
+  })
+  if (bonoDia === null) return { ok: false, error: 'Esta misión ya fue reclamada' }
 
   return {
     ok: true,
@@ -634,6 +671,8 @@ export async function claimMission(userId: string, missionKey: MissionKey): Prom
       amount: finalAmount,
       label: picked.type === 'xp' ? `+${finalAmount} XP${boostActive ? ' (x2 boost!)' : ''}` : picked.label,
       icon: picked.icon,
+      monedas: monedas + bonoDia,
+      bonoDia,
     },
   }
 }

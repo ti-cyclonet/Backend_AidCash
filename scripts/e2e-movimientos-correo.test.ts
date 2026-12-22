@@ -8,7 +8,7 @@ import { generateKeyPairSync } from 'crypto'
 import { dkimSign } from 'mailauth/lib/dkim/sign.js'
 import { prisma } from '../src/config/database.js'
 import { env } from '../src/config/env.js'
-import { asegurarDireccion, cambiarDireccion, direccionDe, procesarCorreo } from '../src/lib/movimientos-correo/entrante.js'
+import { asegurarDireccion, cambiarDireccion, clasificarPendientes, direccionDe, procesarCorreo } from '../src/lib/movimientos-correo/entrante.js'
 
 let pasaron = 0, fallaron = 0
 const check = (nombre: string, ok: boolean, extra?: unknown) => {
@@ -86,6 +86,30 @@ async function main() {
     const gasto = await prisma.impulseExpense.create({ data: { userId: u.id, nombre: 'EXITO CALLE 80', monto: 45000, periodo: '2026-12-1' } })
     await prisma.movimientoBanco.update({ where: { id: r1.movimientoId! }, data: { estado: 'registrado', registroId: gasto.id } })
     check('Registrado ya no sale en pendientes', (await prisma.movimientoBanco.count({ where: { userId: u.id, estado: 'pendiente' } })) === 2)
+
+    // ─── Qué es cada gasto: nombre, categoría y hormiga ───
+    delete process.env.GEMINI_API_KEY; delete process.env.GOOGLE_GENAI_API_KEY // sin IA: que baste la lista
+    const comida = await prisma.budgetCategory.create({ data: { userId: u.id, nombre: 'Alimentación', tipo: 'gasto' } })
+    const moto = await prisma.budgetCategory.create({ data: { userId: u.id, nombre: 'Moto', tipo: 'gasto' } })
+    let k = 0
+    const llega = async (txt: string) => {
+      const r = await procesarCorreo({ crudo: await firmado(correo({ de: 'alertasynotificaciones@bancolombia.com.co', para, asunto: 'Alerta', texto: txt, fecha: `Tue, 08 Dec 2026 16:${10 + k++}:00 -0500` }), 'bancolombia.com.co'), resolver })
+      return prisma.movimientoBanco.findUnique({ where: { id: r.movimientoId ?? '' } })
+    }
+    const frisby = await llega('Bancolombia: Compraste COP25.000,00 en FRISBY CC UNICO con tu T.Deb *1234')
+    check('Frisby → restaurante, Alimentación, hormiga', frisby?.nombreSugerido === 'Frisby CC Unico' && frisby.rubro === 'restaurante' && frisby.budgetCategoryId === comida.id && frisby.esHormiga === true, frisby)
+    const eds = await llega('Bancolombia: Compraste COP18.000,00 en EDS EL PRADO con tu T.Deb *1234')
+    check('Bomba de gasolina → "Gasolina…", su categoría Moto, no es hormiga', eds?.nombreSugerido === 'Gasolina EDS el Prado' && eds.budgetCategoryId === moto.id && eds.esHormiga === false, eds)
+    const raro = await llega('Bancolombia: Compraste COP70.000,00 en ZXQ INVERSIONES con tu T.Deb *1234')
+    check('Uno que no conoce: deja el nombre del comercio, sin inventar categoría', raro?.nombreSugerido === 'Zxq Inversiones' && raro.rubro === null && raro.budgetCategoryId === null, raro)
+    const editado = await prisma.impulseExpense.create({ data: { userId: u.id, nombre: 'Repuestos de la moto', monto: 70000, periodo: '2026-12-1', budgetCategoryId: moto.id, esHormiga: false } })
+    await prisma.movimientoBanco.update({ where: { id: raro!.id }, data: { estado: 'registrado', registroId: editado.id, resueltoEn: new Date() } })
+    const otraVez = await llega('Bancolombia: Compraste COP32.000,00 en ZXQ INVERSIONES con tu T.Deb *1234')
+    check('Lo que el usuario le puso la vez pasada se repite solo', otraVez?.nombreSugerido === 'Repuestos de la moto' && otraVez.budgetCategoryId === moto.id && otraVez.esHormiga === false, otraVez)
+    const viejo = await prisma.movimientoBanco.create({ data: { userId: u.id, tipo: 'gasto', monto: 20000, comercio: 'Gasto', banco: 'Davivienda', fecha: new Date(), lectura: 'patron', huella: 'vieja-1', textoOriginal: 'Fecha: 2026/12/20 Hora: 12:30 Valor Transacción: $20,000 Clase de Movimiento: Compra. Lugar de Transacción: BOMBA TERPEL CIRCUNVALAR' } })
+    await clasificarPendientes(u.id)
+    const releido = await prisma.movimientoBanco.findUnique({ where: { id: viejo.id } })
+    check('Los que ya estaban como "Gasto" se leen otra vez', releido?.nombreSugerido === 'Gasolina Bomba Terpel Circunvalar' && releido.budgetCategoryId === moto.id && releido.clasificado, releido)
 
     // Dirección nueva: la vieja deja de recibir
     await cambiarDireccion(u.id)

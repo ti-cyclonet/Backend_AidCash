@@ -11,7 +11,8 @@
  *    cualquiera podría meterle movimientos falsos escribiéndole a su dirección.
  *    También vale un reenvío a mano desde el correo de su propia cuenta (firmado).
  * 4. Se lee el movimiento (patrones y, si no, Gemini) y queda pendiente de
- *    confirmar, con una notificación: "¿Registramos $45.000 en Éxito?".
+ *    confirmar, con una notificación: "¿Registramos $45.000 en Éxito?". Ahí mismo
+ *    se decide qué es (comercios.ts): nombre, categoría y si es gasto hormiga.
  */
 import { createHash, randomBytes } from 'crypto'
 import { simpleParser } from 'mailparser'
@@ -19,9 +20,10 @@ import { dkimVerify } from 'mailauth/lib/dkim/verify.js'
 import { prisma } from '../../config/database.js'
 import { env } from '../../config/env.js'
 import { sendPushToUser } from '../push.js'
-import { sugerirCategoria, normalizarTexto } from '../categorias.js'
+import { normalizarTexto } from '../categorias.js'
 import { bancoPorDominio, dominioDe, firmaAlineada } from './bancos.js'
 import { leerAlerta, leerConIA, type MovimientoLeido } from './leer.js'
+import { clasificarGasto, comercioDesconocido, nombreBonito, type Clasificacion } from './comercios.js'
 
 export type ResultadoCorreo =
   | 'sin_destinatario' | 'usuario_desconocido' | 'confirmacion_gmail'
@@ -86,6 +88,48 @@ function codigoDeDestinatarios(lista: string[]): string | null {
     if (m && m[2] === dominio) return m[1].split('+')[0]
   }
   return null
+}
+
+/**
+ * Qué es un movimiento ya leído. Si los patrones no hallaron el comercio, se le
+ * pregunta a Gemini con el texto de la alerta antes de rendirse.
+ */
+async function identificar(userId: string, mov: Pick<MovimientoLeido, 'tipo' | 'monto' | 'comercio'>, texto: string, fecha: Date, conIA = true): Promise<{ comercio: string; clasificacion: Clasificacion; resuelto: boolean }> {
+  let comercio = mov.comercio
+  if (comercioDesconocido(comercio) && conIA) {
+    const ia = await leerConIA(texto, fecha)
+    if (ia && !comercioDesconocido(ia.comercio)) comercio = ia.comercio
+  }
+  const clasificacion: Clasificacion = mov.tipo === 'gasto'
+    ? await clasificarGasto(userId, comercio, mov.monto, { conIA })
+    : { nombre: comercioDesconocido(comercio) ? '' : nombreBonito(comercio), rubro: null, budgetCategoryId: null, esHormiga: false }
+  return { comercio, clasificacion, resuelto: conIA || (mov.tipo === 'gasto' ? !!clasificacion.rubro : !!clasificacion.nombre) }
+}
+
+/** Con cuántos movimientos viejos se le pregunta a la IA cada vez que se abre la lista */
+const MAX_IA_POR_CARGA = 8
+
+/**
+ * Movimientos pendientes que llegaron antes de saber identificar comercios
+ * (salían solo como "Gasto"): se vuelven a leer del texto guardado.
+ */
+export async function clasificarPendientes(userId: string): Promise<void> {
+  const viejos = await prisma.movimientoBanco.findMany({ where: { userId, estado: 'pendiente', clasificado: false }, orderBy: { fecha: 'desc' }, take: 100 })
+  if (!viejos.length) return
+  const procesar = async (m: typeof viejos[number], conIA: boolean) => {
+    const tipo = m.tipo as MovimientoLeido['tipo']
+    const releido = leerAlerta(m.textoOriginal, m.fecha)
+    const comercio = comercioDesconocido(m.comercio) && releido?.tipo === tipo ? releido.comercio : m.comercio
+    const r = await identificar(userId, { tipo, monto: Number(m.monto), comercio }, m.textoOriginal, m.fecha, conIA)
+    if (!r.resuelto) return false
+    await prisma.movimientoBanco.updateMany({
+      where: { id: m.id, estado: 'pendiente' },
+      data: { comercio: r.comercio, nombreSugerido: r.clasificacion.nombre || null, rubro: r.clasificacion.rubro, budgetCategoryId: r.clasificacion.budgetCategoryId ?? m.budgetCategoryId, esHormiga: r.clasificacion.esHormiga, clasificado: true },
+    })
+    return true
+  }
+  const listos = await Promise.all(viejos.map(m => procesar(m, false).catch(() => false)))
+  await Promise.all(viejos.filter((_, i) => !listos[i]).slice(0, MAX_IA_POR_CARGA).map(m => procesar(m, true).catch(() => false)))
 }
 
 export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultado: ResultadoCorreo; movimientoId?: string }> {
@@ -153,20 +197,22 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   const ya = await prisma.movimientoBanco.findUnique({ where: { userId_huella: { userId: user.id, huella } }, select: { id: true } })
   if (ya) return { resultado: 'duplicado', movimientoId: ya.id }
 
-  const sugerida = mov.tipo === 'gasto' ? await sugerirCategoria(user.id, mov.comercio).catch(() => null) : null
+  const { comercio, clasificacion: c } = await identificar(user.id, mov, cuerpo, fechaCorreo)
+  const categoria = c.budgetCategoryId ? await prisma.budgetCategory.findUnique({ where: { id: c.budgetCategoryId }, select: { nombre: true } }) : null
   const creado = await prisma.movimientoBanco.create({
     data: {
-      userId: user.id, tipo: mov.tipo, monto: mov.monto, comercio: mov.comercio, banco: bancoNombre,
+      userId: user.id, tipo: mov.tipo, monto: mov.monto, comercio, banco: bancoNombre,
       ultimos4: mov.ultimos4, medio: mov.medio, fecha: mov.fecha, lectura, textoOriginal: cuerpo.slice(0, 1500),
-      huella, budgetCategoryId: sugerida?.categoryId ?? null,
+      huella, budgetCategoryId: c.budgetCategoryId, nombreSugerido: c.nombre || null, rubro: c.rubro, esHormiga: c.esHormiga, clasificado: true,
     },
   })
 
   sendPushToUser(user.id, {
-    title: mov.tipo === 'gasto' ? '¿Lo registramos como gasto?' : '¿Te llegó esta plata?',
-    body: mov.tipo === 'gasto'
-      ? `${fmt(mov.monto)} en ${mov.comercio}${sugerida ? ` · ${sugerida.nombre}` : ''}`
-      : `${fmt(mov.monto)} de ${mov.comercio}. Toca para registrarlo como ingreso.`,
+    title: mov.tipo === 'ingreso' ? '¿Te llegó esta plata?' : c.nombre ? '¿Lo registramos como gasto?' : '¿En qué fue este gasto?',
+    body: mov.tipo === 'ingreso'
+      ? `${fmt(mov.monto)}${c.nombre ? ` de ${c.nombre}` : ''}. Toca para registrarlo como ingreso.`
+      : c.nombre ? `${fmt(mov.monto)} · ${c.nombre}${categoria ? ` · ${categoria.nombre}` : ''}`
+      : `${fmt(mov.monto)} con ${bancoNombre}. Ponle nombre y regístralo.`,
     tag: `movimiento-${creado.id}`, url: '/movimientos',
   }).catch(() => {})
 

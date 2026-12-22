@@ -18,7 +18,8 @@ import { env } from '../config/env.js'
 import { authMiddleware } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import { requireFeature } from '../middleware/limit-enforcement.js'
-import { asegurarDireccion, cambiarDireccion, direccionDe } from '../lib/movimientos-correo/entrante.js'
+import { asegurarDireccion, cambiarDireccion, clasificarPendientes, direccionDe } from '../lib/movimientos-correo/entrante.js'
+import { categoriaNuevaPara } from '../lib/movimientos-correo/comercios.js'
 import { BANCOS_CORREO } from '../lib/movimientos-correo/bancos.js'
 
 const router = Router()
@@ -70,11 +71,21 @@ router.post('/gmail-listo', async (req: Request, res: Response): Promise<void> =
 router.get('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
+    // Los que llegaron antes de saber identificar comercios se leen otra vez
+    await clasificarPendientes(userId).catch(e => console.warn('[MovimientosBanco:clasificar]', (e as Error).message))
     const lista = await prisma.movimientoBanco.findMany({
       where: { userId, estado: 'pendiente' }, orderBy: { fecha: 'desc' }, take: 100,
-      select: { id: true, tipo: true, monto: true, comercio: true, banco: true, ultimos4: true, medio: true, fecha: true, budgetCategoryId: true, createdAt: true },
+      select: { id: true, tipo: true, monto: true, comercio: true, banco: true, ultimos4: true, medio: true, fecha: true, budgetCategoryId: true, createdAt: true, nombreSugerido: true, rubro: true, esHormiga: true, textoOriginal: true },
     })
-    res.json({ movimientos: lista.map(m => ({ ...m, monto: Number(m.monto) })) })
+    res.json({
+      movimientos: lista.map(({ textoOriginal, ...m }) => ({
+        ...m, monto: Number(m.monto),
+        // Si no tiene una categoría donde encaje, la app le propone crearla
+        categoriaNueva: m.tipo === 'gasto' && !m.budgetCategoryId ? categoriaNuevaPara(m.rubro) : null,
+        // Lo que escribió el banco, para reconocer el gasto si el nombre no basta
+        texto: textoOriginal.slice(0, 400),
+      })),
+    })
   } catch (e) {
     console.error('[MovimientosBanco:lista]', e)
     res.status(500).json({ error: 'No se pudieron cargar tus movimientos' })

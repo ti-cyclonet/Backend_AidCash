@@ -246,7 +246,8 @@ router.get('/badges', async (req: Request, res: Response): Promise<void> => {
 // ─── Monedas ganadas (para el aviso en pantalla) ──────────────────────────────
 // La app guarda hasta cuándo ya mostró el aviso y pregunta por lo nuevo. Solo
 // lo que se GANA: compras, regalos, reversos y lo que sale de un cofre (ese
-// tiene su propia animación) no cuentan.
+// tiene su propia animación) no cuentan. Las de las misiones tampoco: se
+// anuncian en el premio al reclamarlas.
 
 const MOTIVOS_GANADOS = ['ahorro', 'obligaciones', 'deuda', 'semana', 'amigo', 'plan']
 

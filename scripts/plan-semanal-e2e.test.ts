@@ -34,13 +34,13 @@ async function main() {
 
     p = await planSemanal(u.id, 300_000, at('2026-11-24'))
     assert.equal(p!.semanas[0].estado, 'lograda')
-    assert.equal(p!.semanas[0].monedas, 15)
+    assert.equal(p!.semanas[0].monedas, 30)
     assert.equal(p!.semanas[1].estado, 'actual')
     assert.equal(p!.semanas[1].meta, 420_000, 'lo no gastado pasa a la semana siguiente')
     await planSemanal(u.id, 300_000, at('2026-11-25'))
     let yo = await prisma.user.findUnique({ where: { id: u.id }, select: { monedas: true, xpFromJardin: true } })
-    assert.equal(yo!.monedas, 15, 'las monedas no se pagan dos veces'); assert.equal(yo!.xpFromJardin, 20)
-    console.log('  ok semana 1 lograda: +5 monedas y +20 XP, una sola vez')
+    assert.equal(yo!.monedas, 30, 'las monedas no se pagan dos veces'); assert.equal(yo!.xpFromJardin, 20)
+    console.log('  ok semana 1 lograda: +30 monedas y +20 XP, una sola vez')
 
     await gasto(500_000, '2026-11-25')
     p = await planSemanal(u.id, 0, at('2026-12-01'))
@@ -48,7 +48,7 @@ async function main() {
     const s2 = await prisma.semanaPlan.findFirst({ where: { userId: u.id, periodo: '2026-11-15', indice: 2 } })
     assert.equal(s2!.estado, 'fallida'); assert.equal(Number(s2!.gastado), 500_000)
     yo = await prisma.user.findUnique({ where: { id: u.id }, select: { monedas: true } })
-    assert.equal(yo!.monedas, 15)
+    assert.equal(yo!.monedas, 30)
     assert.equal(p!.racha, 0)
     console.log('  ok semana 2 fallida (gastó 500.000 de 420.000), sin monedas; periodo nuevo', p!.periodo, p!.semanas.map(s => `${s.estado}:${s.meta}`))
 

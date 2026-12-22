@@ -1167,7 +1167,7 @@ model CoinLedger {
 model UserCosmetic {
   id        String   @id @default(uuid())
   userId    String   @map("user_id")
-  tipo      String   // especie | color | hormiguero | cerca | regadera | frutos
+  tipo      String   // especie | color | hormiguero | cerca | regadera | frutos | habitante | aspectoGnomo | aspectoChanchito | aspectoPajaros
   clave     String
   origen    String   // compra | cofre
   createdAt DateTime @default(now()) @map("created_at")
@@ -1331,6 +1331,10 @@ model MovimientoBanco {
   huella        String
   estado        String    @default("pendiente") // pendiente | registrado | descartado
   budgetCategoryId String? @map("budget_category_id") // categoría sugerida
+  nombreSugerido String? @map("nombre_sugerido") // "Gasolina EDS La 45"; null = no se supo qué es
+  rubro         String?   // lib/movimientos-correo/comercios.ts (restaurante, gasolina…)
+  esHormiga     Boolean?  @map("es_hormiga")
+  clasificado   Boolean   @default(false)
   registroId    String?   @map("registro_id") // gasto (impulse_expenses) o ingreso (income_records), según tipo
   resueltoEn    DateTime? @map("resuelto_en")
   createdAt     DateTime  @default(now()) @map("created_at")
