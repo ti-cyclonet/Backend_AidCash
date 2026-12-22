@@ -18,7 +18,7 @@
  *     pasa en una semana, las siguientes bajan; si entra un ingreso, suben.
  *   - Al terminar, cada semana se cierra con lo que de verdad se gastó
  *     (todos los gastos variables, también los hechos con tarjeta):
- *     lograda (+15 monedas, XP del árbol) o fallida. Se cierra al abrir la
+ *     lograda (+30 monedas, XP del árbol) o fallida. Se cierra al abrir la
  *     app o con el cron diario, lo que pase primero; nunca dos veces.
  *
  * Las obligaciones pendientes las manda el cliente (es el mismo número que ya

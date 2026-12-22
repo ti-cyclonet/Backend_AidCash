@@ -31,19 +31,19 @@ const check = (nombre: string, ok: boolean, info?: unknown) => {
 
     const p2 = await prisma.fixedExpensePayment.create({ data: { fixedExpenseId: internet.id, montoPagado: 90000, periodo } })
     const gano = await eco.abonarPago(u.id, p2.id)
-    check('Al quedar al día con todo el periodo: +20', gano === 20 && (await monedas()) === 20, { gano })
+    check('Al quedar al día con todo el periodo: +50', gano === 50 && (await monedas()) === 50, { gano })
 
-    check('Otro pago en el mismo periodo no vuelve a dar', (await eco.abonarPago(u.id, p2.id)) === 0 && (await monedas()) === 20)
+    check('Otro pago en el mismo periodo no vuelve a dar', (await eco.abonarPago(u.id, p2.id)) === 0 && (await monedas()) === 50)
 
     const t = await eco.estadoTienda(u.id)
-    check('La tienda muestra que ya las ganó este periodo', t.abonos.obligaciones.ganadasEstePeriodo === true && t.abonos.obligaciones.monedas === 20, t.abonos.obligaciones)
+    check('La tienda muestra que ya las ganó este periodo', t.abonos.obligaciones.ganadasEstePeriodo === true && t.abonos.obligaciones.monedas === 50, t.abonos.obligaciones)
 
     await prisma.fixedExpensePayment.delete({ where: { id: p2.id } })
     const rev = await eco.revertirAbono(u.id, 'pago', p2.id)
-    check('Deshacer el pago el mismo día (queda pendiente): se quitan las 20', rev === -20 && (await monedas()) === 0, { rev })
+    check('Deshacer el pago el mismo día (queda pendiente): se quitan las 50', rev === -50 && (await monedas()) === 0, { rev })
 
     const p3 = await prisma.fixedExpensePayment.create({ data: { fixedExpenseId: internet.id, montoPagado: 90000, periodo } })
-    check('Volver a ponerse al día: recupera las 20', (await eco.abonarPago(u.id, p3.id)) === 20 && (await monedas()) === 20)
+    check('Volver a ponerse al día: recupera las 50', (await eco.abonarPago(u.id, p3.id)) === 50 && (await monedas()) === 50)
   } finally {
     await prisma.user.delete({ where: { id: u.id } })
     await prisma.$disconnect()

@@ -66,26 +66,31 @@ con sus días de pago; se cambia en Perfil).
 - Cerca del fondo de emergencia: rodea el árbol y se arma con el % del fondo frente a la meta de 3
  meses de gastos fijos. Completa, las hormigas ya no llegan al árbol ("tu fondo frenó el gasto").
 - Monedas (saldo arriba a la izquierda del jardín, toca para abrir la tienda). NO se compran: se ganan
- SOLO usando Kiri, para premiar buenos hábitos: ahorrar +10 (máx. 2 al día), quedar al día con TODAS
- las obligaciones del periodo de cobro +20 (una vez por periodo; pagar una cuota suelta no da monedas),
- saldar una deuda +40 y un cofre común, lograr una semana del plan semanal +15 (cada 4 seguidas, un
+ SOLO usando Kiri, para premiar buenos hábitos: ahorrar +15 (máx. 2 al día), quedar al día con TODAS
+ las obligaciones del periodo de cobro +50 (una vez por periodo; pagar una cuota suelta no da monedas),
+ saldar una deuda +100 y un cofre común, lograr una semana del plan semanal +30 (cada 4 seguidas, un
  cofre común), subir de nivel un cofre raro. Si borras ese ahorro o pago el mismo día, se devuelven.
- Regar, sacudir y cosechar dan XP, nunca monedas. Bono de bienvenida al suscribirse, una sola vez por
+ Cada misión reclamada también da monedas (ver MISIONES) y cada amigo invitado que ya usa Kiri, +250.
+ Regar, sacudir y cosechar dan XP; monedas solo si son la misión del día. Bono de bienvenida al suscribirse, una sola vez por
  plan: KIRI BÁSICO 150 monedas; KIRI PLUS 300 monedas y un aspecto del árbol (una especie que no
  tenga); KIRI PRO 400 monedas y Don Gnomo, que aparece de una vez en su isla.
 - Tienda: Habitantes, Árboles (Kiri, Pino, Bonsái, Palmera, Cerezo), Colores de hojas, Accesorios
  (un botón por grupo con vista previa de cada uno: hormigueros hasta casita hongo y mini banco;
  cercas de rejas, piedra, alambre de púas o arbusto; regaderas como cartera que suelta monedas,
  vaso, balde o pistola de agua; frutos con forma de navidad, dulces, estrella, balón, llanta,
- patilla, calabaza, billete o moneda), Cofres y Monedas. Lo que tiene que ver con plata es lo más
+ patilla, calabaza, billete o moneda; y aspectos para los habitantes que ya tengas: Don Gnomo
+ —clásico, Granjero 400, Gnoma 500, Policía 1.000 (si hay un gasto hormiga corre al hormiguero y grita
+ "¡Alto!") y Banquero 1.400 (lanza monedas al aire cuando ahorras o te entra plata)—; Chanchito —Con moño 250,
+ Superhéroe 500, Ejecutivo 800 y Alcancía de oro 1.300—; Casita de pájaros —Con flores 300, Faro 500,
+ Castillo 750 y Banco 1.200—), Cofres y Monedas. Lo que tiene que ver con plata es lo más
  caro. Cada día hay una "Oferta del día" con 30 % de descuento que cambia a medianoche.
 - Habitantes (viven en la isla y reaccionan a tus finanzas reales; se pueden tener varios; se compran
- en la tienda y NUNCA salen en cofres; cuestan según lo que hacen: Chanchito 500, Casita de pájaros
- 1.200 y Don Gnomo 2.000 monedas; quien tenía cuenta antes del 20 de diciembre de 2026 conserva el
+ en la tienda y NUNCA salen en cofres; cuestan según lo que hacen: Chanchito 300, Casita de pájaros
+ 750 y Don Gnomo 1.200 monedas; quien tenía cuenta antes del 20 de diciembre de 2026 conserva el
  chanchito que venía incluido): Chanchito (engorda con el ahorro del mes y le cae una moneda al ahorrar; de noche duerme, con lluvia
  salta feliz, con un gasto hormiga se asusta y con la meta del mes cumplida lleva corona), Don Gnomo
  (carga la racha en un cartel y camina por la isla: barre las hojas secas cuando pagas una obligación,
- le lleva la moneda al chanchito cuando ahorras, riega el árbol cuando un amigo te riega, celebra al
+ le lleva la moneda al chanchito cuando ahorras, riega el árbol con su regadera cuando un amigo te riega (en ese momento no sale la otra regadera), celebra al
  quedar todo al día, al cerrar la semana del plan y al subir de nivel, y saluda si lo tocas; con la
  racha en cero se sienta en un hongo con el farol apagado; de noche duerme en una hamaca entre el
  árbol y un poste si el árbol es grande, o en el pasto tapado con una hoja si es pequeño) y la Casita
@@ -95,8 +100,8 @@ con sus días de pago; se cambia en Perfil).
 - El árbol: en el nivel 1 la semilla se va enterrando a medida que ganas XP y en el nivel 2 sale el
  brote. Las nubes flotan encima del árbol: blancas si no hay nada pendiente, grises si algo vence
  pronto y oscuras con tormenta si hay algo vencido (de noche igual).
-- Cofres: común (350 monedas; solo monedas, 30-120), raro (1.200; 80-260 monedas y a veces un
- accesorio o aspecto, o un color) y legendario (3.000; 150-400 monedas y más probabilidad de aspecto,
+- Cofres: común (150 monedas; solo monedas, 80-180), raro (550; 200-500 monedas y a veces un
+ accesorio o aspecto, o un color) y legendario (1.400; 550-1.200 monedas y más probabilidad de aspecto,
  accesorio o color, que puede tocar o no). Cada cofre muestra sus probabilidades en la tienda. También llegan gratis al saldar una deuda (común) y
  al subir de nivel (raro). Se pueden regalar a un amigo de Social desde la tienda o desde su tarjeta
  ("Regalarle un cofre"): se paga con tus monedas y él lo abre en su jardín. Aparecen en la isla y se
@@ -109,13 +114,15 @@ con sus días de pago; se cambia en Perfil).
 - Consejos contextuales con botón "Otro consejo".
 
 ## MISIONES — ruta /misiones
-- Primeros pasos (una sola vez, +25 XP cada uno): registrar tu sueldo real, anotar tu primera
+- Primeros pasos (una sola vez, +25 XP y +30 monedas cada uno): registrar tu sueldo real, anotar tu primera
  obligación, registrar tu primer gasto, hacer tu primer ahorro, regar tu árbol y conectarte con alguien en Social.
 - Misiones de hoy: 4 que cambian cada día a medianoche (2 de la plata —gasto, pagar una obligación,
  organizar categorías— y 2 del jardín —regar tu árbol, sacudirlo 50 veces seguidas, regar el árbol
- de un amigo, esta última solo si tienes amigos en Social). Cada una da un cofre sorpresa (5, 10 o 20 XP o un impulso).
+ de un amigo, esta última solo si tienes amigos en Social). Cada una da un cofre sorpresa (5, 10 o 20 XP o un impulso) y
+ monedas: gasto +10, pagar una obligación +15, categorías +10, regar a un amigo +10, regar o sacudir tu
+ árbol +5. Reclamar las 4 del día da +15 monedas más. Las monedas llegan al tocar "Reclamar".
 - Misiones de la semana (se renuevan el lunes): racha perfecta de 7 días (+60 XP), regalar un cofre a un
- amigo desde la tienda del Jardín (+40 XP) y hacer una conexión nueva en Social (+40 XP).
+ amigo desde la tienda del Jardín (+40 XP) y hacer una conexión nueva en Social (+40 XP). Cada una da además +50 monedas.
 - Racha: toca la racha (arriba en Jardín, Misiones o el Inicio) para ver los últimos 7 días, tu mejor
  racha y las 14 insignias de racha (1, 3, 5, 7, 10, 14, 21, 30, 50, 60, 100, 150, 200 y 365 días; +50 XP cada una).
 - Insignias por logros (+50 XP cada una, una sola vez): Primer sueldo (registrar un sueldo), Todo al
@@ -370,7 +377,7 @@ con sus días de pago; se cambia en Perfil).
  bienvenida de todos. Botón "Invitar" para mandarle el enlace.
  2) Cuando el amigo empieza a usar Kiri (3 movimientos en 2 días distintos), LOS DOS ganan +20
  mensajes, +10 dictados y +5 escaneos de Kiri Coach (se suman a la cuota de ese mes; si al mes le
- quedan 7 días o menos, al siguiente). Además quien invitó gana, en cualquier plan, +150 monedas,
+ quedan 7 días o menos, al siguiente). Además quien invitó gana, en cualquier plan, +250 monedas,
  un cofre raro y 1 capullo para su racha; y si ya paga un plan, 10% de descuento en su próxima
  factura por cada amigo así, hasta 50% (se aplica sobre un mes del plan).
  3) Cuando el amigo paga su primera factura: si quien invitó ya paga un plan, gana 50% de

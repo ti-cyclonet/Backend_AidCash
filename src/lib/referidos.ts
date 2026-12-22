@@ -16,7 +16,7 @@
  *     Cuando se suscriba tiene el precio de bienvenida de todos.
  *  2. El amigo se ACTIVA (3 movimientos en 2 días distintos) → los dos ganan
  *     +20 mensajes, +10 dictados y +5 escaneos de Kiri Coach. Además quien
- *     invitó gana, en cualquier plan, +150 monedas, un cofre raro y 1 capullo
+ *     invitó gana, en cualquier plan, +250 monedas, un cofre raro y 1 capullo
  *     que salva su racha (lib/capullos.ts); y si ya paga PLUS o PRO, 10% de
  *     descuento en su próxima factura por cada amigo, hasta 50% (Authoriza).
  *  3. El amigo PAGA su primera factura → si quien invitó ya paga PLUS o PRO,
@@ -45,7 +45,7 @@ import { darCapullos } from './capullos.js'
 
 // El invitado prueba el Básico los mismos 30 días que todos (lib/planes.ts)...
 export const PRUEBA_INVITADO_DIAS = PRUEBA_BASICO_DIAS
-// ...y llega con un aspecto de árbol de regalo: el Cerezo (2.200 monedas en la tienda)
+// ...y llega con un aspecto de árbol de regalo: el Cerezo (se vende en la tienda del Jardín)
 export const ARBOL_INVITADO = { tipo: 'especie', clave: 'cerezo', nombre: 'Cerezo' } as const
 export const DIAS_MES_GANADO = 30
 /** Cuándo un invitado "ya usa Kiri" */

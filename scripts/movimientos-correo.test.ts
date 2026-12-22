@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict"
 import { leerAlerta, leerMonto } from "../src/lib/movimientos-correo/leer"
+import { nombreBonito, rubroConocido } from "../src/lib/movimientos-correo/comercios"
 
 let ok = 0
 const t = (nombre: string, fn: () => void) => { fn(); ok++; console.log("  ok", nombre) }
@@ -47,6 +48,53 @@ t("no son movimientos: códigos e inicios de sesión", () => {
 
 t("sin monto no hay movimiento", () => {
   assert.equal(leerAlerta("Compraste en EXITO con tu tarjeta", correo), null)
+})
+
+const comercioDe = (txt: string) => leerAlerta(txt, correo)?.comercio
+
+t("saca el comercio de cada forma de escribirlo", () => {
+  assert.equal(comercioDe("Bancolombia: Compraste COP25.000,00 en FRISBY CC UNICO con tu T.Deb *1234, el 20/12/2026 a las 13:20."), "FRISBY CC UNICO")
+  assert.equal(comercioDe("Compraste $18.000 en EDS EL PRADO con tu T.Deb *1234"), "EDS EL PRADO")
+  assert.equal(comercioDe("Compraste $18.000 en E.D.S. LA 45 con tu T.Deb *1234"), "EDS LA 45")
+  assert.equal(comercioDe("Compraste $30.000 en LA BRASA ROJA con tu tarjeta"), "LA BRASA ROJA")
+  assert.equal(comercioDe("Compraste en FRISBY por $25.000 con tu tarjeta de crédito"), "FRISBY")
+  assert.equal(comercioDe("Apreciado cliente: le informamos que se ha registrado el siguiente movimiento de su Cuenta de Ahorros: Fecha: 2026/12/08 Hora: 12:30:00 Valor Transacción: $20,000 Clase de Movimiento: Compra. Lugar de Transacción: BOMBA TERPEL CIRCUNVALAR Tarjeta: *1234"), "BOMBA TERPEL CIRCUNVALAR")
+  assert.equal(comercioDe("Hiciste una compra. Comercio FRISBY BARRANQUILLA Valor $25.000 Fecha 08/12/2026"), "FRISBY BARRANQUILLA")
+  assert.equal(comercioDe("Tu compra por $9.900 en BOLD*TIENDA LA 14 fue aprobada"), "BOLD*TIENDA LA 14")
+})
+
+t("el pie de página del correo no se confunde", () => {
+  const m = leerAlerta("Compraste $20.000 con tu T.Deb *1234. En caso de dudas llama. Si recibiste este correo por error bórralo. Producto con seguro de depósitos Fogafín.", correo)!
+  assert.equal(m.tipo, "gasto"); assert.equal(m.comercio, "Gasto")
+})
+
+t("sin comercio, la hora no se toma como nombre", () => {
+  assert.equal(leerAlerta("Bancolombia: Compraste $25.000,00 con tu T.Deb *1234, el 19/12/2026 a las 11:20.", correo)!.comercio, "Gasto")
+  assert.equal(leerAlerta("Compraste $25.000 en LAS DELICIAS el 19/12/2026 a las 11:20.", correo)!.comercio, "LAS DELICIAS")
+})
+
+t("fecha al revés (2026/12/07)", () => {
+  const m = leerAlerta("Compra por $20.000 en ARA 2026/12/07 18:05", correo)!
+  assert.equal(m.fecha.getDate(), 7); assert.equal(m.fecha.getHours(), 18); assert.equal(m.comercio, "ARA")
+})
+
+t("sabe qué es cada comercio", () => {
+  const casos: [string, string | null][] = [
+    ["FRISBY CC UNICO BARRANQUILLA", "restaurante"], ["EDS EL PRADO", "gasolina"], ["BOMBA TERPEL CIRCUNVALAR", "gasolina"], ["ESTACION DE SERVICIO LA 30", "gasolina"], ["PRIMAX CALLE 72", "gasolina"],
+    ["TIENDAS D1 CR 43", "mercado"], ["OLIMPICA SAO 53", "mercado"], ["DROGUERIA OLIMPICA", "farmacia"], ["METRO DE MEDELLIN", "transporte"], ["RAPPI COLOMBIA", "domicilio"], ["UBER TRIP", "transporte"], ["UBER EATS", "domicilio"],
+    ["NETFLIX.COM", "suscripcion"], ["MERCADO LIBRE", "compras"], ["LAIKA MASCOTAS", "mascotas"], ["CINE COLOMBIA", "entretenimiento"], ["JUAN VALDEZ CAFE", "cafe"], ["PANADERIA EL TRIGO", "cafe"], ["DOMINO'S PIZZA", "restaurante"],
+    ["PARQUEADERO CENTRO", "parqueadero"], ["CLARO MOVIL", "servicios"], ["SMART FIT", "deporte"], ["ZXQ INVERSIONES", null], ["JUAN PEREZ", null], ["ELA MARIA RODRIGUEZ", null],
+  ]
+  for (const [c, r] of casos) assert.equal(rubroConocido(c), r, c)
+})
+
+t("nombre que se entiende", () => {
+  assert.equal(nombreBonito("FRISBY CC UNICO BARRANQUILLA COL"), "Frisby CC Unico")
+  assert.equal(nombreBonito("BOLD*TIENDA LA 14"), "Tienda la 14")
+  assert.equal(nombreBonito("MERCADO PAGO*FERRETERIA EL TORNILLO"), "Ferreteria el Tornillo")
+  assert.equal(nombreBonito("OXXO 00231"), "Oxxo")
+  assert.equal(nombreBonito("NETFLIX.COM"), "Netflix")
+  assert.equal(nombreBonito("Éxito Calle 80"), "Éxito Calle 80")
 })
 
 console.log(`${ok} pruebas ok`)

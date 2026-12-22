@@ -10,7 +10,7 @@ import { rachaGlobal } from '../lib/racha-global.js'
 import { respuestaFuncion } from '../middleware/limit-enforcement.js'
 import { estadoJardin, cosecharFruto, sacudirArbol, regarArbol, premioToques } from '../lib/jardin-juego.js'
 import { INSIGNIAS_LOGRO } from '../lib/insignias.js'
-import { estadoTienda, comprar, comprarCofre, regalarCofre, esTipoCofre, equipar, abrirCofre, cofresRegaladosPendientes, EconomiaError, TIPOS } from '../lib/economia.js'
+import { estadoTienda, comprar, comprarCofre, regalarCofre, esTipoCofre, equipar, abrirCofre, cofresRecibidosPendientes, EconomiaError, TIPOS } from '../lib/economia.js'
 
 const router = Router()
 router.use(authMiddleware)
@@ -246,7 +246,8 @@ router.get('/badges', async (req: Request, res: Response): Promise<void> => {
 // ─── Monedas ganadas (para el aviso en pantalla) ──────────────────────────────
 // La app guarda hasta cuándo ya mostró el aviso y pregunta por lo nuevo. Solo
 // lo que se GANA: compras, regalos, reversos y lo que sale de un cofre (ese
-// tiene su propia animación) no cuentan.
+// tiene su propia animación) no cuentan. Las de las misiones tampoco: se
+// anuncian en el premio al reclamarlas.
 
 const MOTIVOS_GANADOS = ['ahorro', 'obligaciones', 'deuda', 'semana', 'amigo', 'plan']
 
@@ -385,10 +386,10 @@ router.post('/jardin/tienda/equipar', validate(articuloSchema), async (req: Requ
   }
 })
 
-/** Cofres regalados que aún no abre (para mostrarlos con su animación al entrar a la app). */
+/** Cofres recibidos (regalados o ganados) que aún no abre (para mostrarlos con su animación al entrar a la app). */
 router.get('/jardin/cofres/regalados', async (req: Request, res: Response): Promise<void> => {
   try {
-    res.json({ cofres: await cofresRegaladosPendientes(req.user!.userId) })
+    res.json({ cofres: await cofresRecibidosPendientes(req.user!.userId) })
   } catch (error) {
     responderEconomia(res, error, 'cofre', 'No se pudieron consultar los cofres')
   }
