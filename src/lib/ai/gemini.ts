@@ -24,6 +24,8 @@
  *                     cambia en pruebas para apuntar a un servidor simulado)
  */
 
+import { reportPlatformUsage } from '../platform-usage.js'
+
 export type CodigoIA = 'no_configurada' | 'clave_invalida' | 'limite' | 'saturada' | 'respuesta_invalida' | 'red'
 
 export class IAError extends Error {
@@ -72,6 +74,15 @@ export function iaConfigurada(): boolean {
 export type ParteIA = { text: string } | { inlineData: { mimeType: string; data: string } }
 export interface TurnoIA { role: 'user' | 'model'; parts: ParteIA[] }
 
+interface UsoGemini { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number }
+
+/** Consumo para los indicadores de Authoriza (el razonamiento se cobra como salida). */
+function reportarUso(uso?: UsoGemini) {
+  reportPlatformUsage({ platform: 'GEMINI', metric: 'calls', quantity: 1 })
+  reportPlatformUsage({ platform: 'GEMINI', metric: 'input_tokens', quantity: uso?.promptTokenCount ?? 0 })
+  reportPlatformUsage({ platform: 'GEMINI', metric: 'output_tokens', quantity: (uso?.candidatesTokenCount ?? 0) + (uso?.thoughtsTokenCount ?? 0) })
+}
+
 /** Un intento contra un modelo. Lanza IAError con el tipo de falla. */
 async function intento<T>(modelo: string, cuerpo: Record<string, unknown>, signal: AbortSignal): Promise<T> {
   const conPensar = !sinPensar.has(modelo)
@@ -100,7 +111,8 @@ async function intento<T>(modelo: string, cuerpo: Record<string, unknown>, signa
     throw new IAError(limite ? 'limite' : saturada || res.status === 404 ? 'saturada' : 'red', `${modelo} HTTP ${res.status}: ${txt.slice(0, 300)}`)
   }
 
-  const data = await res.json().catch(() => null) as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] } | null
+  const data = await res.json().catch(() => null) as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[]; usageMetadata?: UsoGemini } | null
+  reportarUso(data?.usageMetadata)
   const texto = data?.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text ?? '').join('') ?? ''
   const esObjeto = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x)
   try {
