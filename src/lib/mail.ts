@@ -11,6 +11,7 @@
 
 import nodemailer, { type Transporter } from 'nodemailer'
 import { env } from '../config/env.js'
+import { reportPlatformUsage } from './platform-usage.js'
 
 let transporter: Transporter | null = null
 
@@ -65,6 +66,8 @@ export async function sendMail(input: SendMailInput): Promise<boolean> {
         encoding: 'base64' as const,
       })),
     })
+    // Solo cuenta como SES si el servidor de correo es el de Amazon
+    if (/amazonaws\.com$/i.test(env.SMTP_HOST)) reportPlatformUsage({ platform: 'SES', metric: 'emails', quantity: 1 })
     return true
   } catch (error) {
     console.error('[Mail] Error al enviar correo:', error)
