@@ -5,8 +5,15 @@
  *   POST /api/movimientos-banco/direccion   dirección nueva (la anterior deja de recibir)
  *   POST /api/movimientos-banco/gmail-listo ya aprobó el reenvío en Gmail
  *   GET  /api/movimientos-banco             los pendientes de confirmar
- *   POST /api/movimientos-banco/:id/registrado { gastoId | ingresoId }
+ *   POST /api/movimientos-banco/:id/registrado { gastoId | ingresoId | pagoId }
  *   POST /api/movimientos-banco/:id/descartar
+ *   POST /api/movimientos-banco/traspaso    { ids } fue entre sus cuentas: no es gasto ni ingreso
+ *   POST /api/movimientos-banco/separar     { ids } no lo fue: no volver a proponerlo
+ *
+ * Cada pendiente trae lo que Kiri propone: si fue a crédito y a cuál de sus
+ * créditos, si fue un avance o el pago de la tarjeta, y si parece la nómina
+ * (lib/movimientos-correo/credito.ts). Se calcula al pedir la lista, así una
+ * tarjeta que acaba de agregar ya sale sugerida.
  *
  * Al confirmar, la app crea el gasto o el ingreso con sus rutas de siempre
  * (alertas, misiones, tarjeta…) y luego lo marca aquí como registrado.
@@ -20,6 +27,9 @@ import { validate } from '../middleware/validate.js'
 import { requireFeature } from '../middleware/limit-enforcement.js'
 import { asegurarDireccion, cambiarDireccion, clasificarPendientes, direccionDe } from '../lib/movimientos-correo/entrante.js'
 import { categoriaNuevaPara } from '../lib/movimientos-correo/comercios.js'
+import { contextoCredito, cuotasDe, elegirCredito, operacionDe, pareceNomina } from '../lib/movimientos-correo/credito.js'
+import { registroVivo, traspasosPendientes } from '../lib/movimientos-correo/traspasos.js'
+import type { MedioMovimiento, TipoMovimiento } from '../lib/movimientos-correo/leer.js'
 import { BANCOS_CORREO } from '../lib/movimientos-correo/bancos.js'
 
 const router = Router()
@@ -73,18 +83,29 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
     // Los que llegaron antes de saber identificar comercios se leen otra vez
     await clasificarPendientes(userId).catch(e => console.warn('[MovimientosBanco:clasificar]', (e as Error).message))
-    const lista = await prisma.movimientoBanco.findMany({
+    const [lista, { creditos, aprendido }, perfil, traspasos] = await Promise.all([prisma.movimientoBanco.findMany({
       where: { userId, estado: 'pendiente' }, orderBy: { fecha: 'desc' }, take: 100,
       select: { id: true, tipo: true, monto: true, comercio: true, banco: true, ultimos4: true, medio: true, fecha: true, budgetCategoryId: true, createdAt: true, nombreSugerido: true, rubro: true, esHormiga: true, textoOriginal: true },
-    })
+    }), contextoCredito(userId), prisma.user.findUniqueOrThrow({
+      where: { id: userId }, select: { tipoIngreso: true, frecuenciaIngreso: true, ingresoBase: true, ingresoQuincena1: true, ingresoQuincena2: true },
+    }), traspasosPendientes(userId)])
     res.json({
-      movimientos: lista.map(({ textoOriginal, ...m }) => ({
-        ...m, monto: Number(m.monto),
-        // Si no tiene una categoría donde encaje, la app le propone crearla
-        categoriaNueva: m.tipo === 'gasto' && !m.budgetCategoryId ? categoriaNuevaPara(m.rubro) : null,
-        // Lo que escribió el banco, para reconocer el gasto si el nombre no basta
-        texto: textoOriginal.slice(0, 400),
-      })),
+      // Parejas salida → entrada que parecen una transferencia entre sus cuentas
+      traspasos,
+      movimientos: lista.map(({ textoOriginal, ...m }) => {
+        const operacion = operacionDe({ tipo: m.tipo as TipoMovimiento, medio: m.medio as MedioMovimiento | null, comercio: m.comercio, banco: m.banco, texto: textoOriginal })
+        return {
+          ...m, monto: Number(m.monto),
+          operacion,
+          cuotas: m.tipo === 'gasto' ? cuotasDe(textoOriginal) : null,
+          creditoSugeridoId: m.tipo === 'gasto' ? elegirCredito({ ...m, operacion, texto: textoOriginal }, creditos, aprendido) : null,
+          nomina: m.tipo === 'ingreso' ? pareceNomina(Number(m.monto), textoOriginal, perfil) : null,
+          // Si no tiene una categoría donde encaje, la app le propone crearla
+          categoriaNueva: m.tipo === 'gasto' && !m.budgetCategoryId ? categoriaNuevaPara(m.rubro) : null,
+          // Lo que escribió el banco, para reconocer el gasto si el nombre no basta
+          texto: textoOriginal.slice(0, 400),
+        }
+      }),
     })
   } catch (e) {
     console.error('[MovimientosBanco:lista]', e)
@@ -92,24 +113,58 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   }
 })
 
-const registradoSchema = z.object({ gastoId: z.string().uuid().optional(), ingresoId: z.string().uuid().optional() })
-  .refine(b => !!b.gastoId !== !!b.ingresoId, 'Manda gastoId o ingresoId')
+const registradoSchema = z.object({ gastoId: z.string().uuid().optional(), ingresoId: z.string().uuid().optional(), pagoId: z.string().uuid().optional() })
+  .refine(b => [b.gastoId, b.ingresoId, b.pagoId].filter(Boolean).length === 1, 'Manda gastoId, ingresoId o pagoId')
 
 router.post('/:id/registrado', validate(registradoSchema), async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
     const mov = await prisma.movimientoBanco.findFirst({ where: { id: req.params.id as string, userId, estado: 'pendiente' } })
     if (!mov) { res.status(404).json({ error: 'Movimiento no encontrado' }); return }
-    const { gastoId, ingresoId } = req.body as z.infer<typeof registradoSchema>
+    const { gastoId, ingresoId, pagoId } = req.body as z.infer<typeof registradoSchema>
     const existe = gastoId
       ? await prisma.impulseExpense.count({ where: { id: gastoId, userId } })
+      : pagoId ? await prisma.debtPayment.count({ where: { id: pagoId, debt: { userId } } })
       : await prisma.incomeRecord.count({ where: { id: ingresoId!, userId } })
     if (!existe) { res.status(400).json({ error: 'No encontramos ese registro' }); return }
-    await prisma.movimientoBanco.update({ where: { id: mov.id }, data: { estado: 'registrado', registroId: gastoId ?? ingresoId, resueltoEn: new Date() } })
+    await prisma.movimientoBanco.update({ where: { id: mov.id }, data: { estado: 'registrado', registroId: gastoId ?? ingresoId ?? pagoId, resueltoEn: new Date() } })
     res.json({ ok: true })
   } catch (e) {
     console.error('[MovimientosBanco:registrado]', e)
     res.status(500).json({ error: 'No se pudo marcar' })
+  }
+})
+
+const idsSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(2) })
+
+// Entre sus propias cuentas: quedan resueltos sin tocar billetera, gastos ni
+// ingresos. Una mitad ya registrada solo entra si la app deshizo antes ese
+// gasto o ingreso (así la plata vuelve por la ruta de siempre).
+router.post('/traspaso', validate(idsSchema), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId
+    const ids = [...new Set((req.body as z.infer<typeof idsSchema>).ids)]
+    const movs = await prisma.movimientoBanco.findMany({ where: { id: { in: ids }, userId, estado: { in: ['pendiente', 'registrado'] } } })
+    if (movs.length !== ids.length || !movs.some(m => m.estado === 'pendiente')) { res.status(404).json({ error: 'Movimiento no encontrado' }); return }
+    if (movs.length === 2 && movs[0].tipo === movs[1].tipo) { res.status(400).json({ error: 'Un traspaso tiene una salida y una entrada' }); return }
+    for (const m of movs) if (m.estado === 'registrado' && await registroVivo(userId, m)) { res.status(409).json({ error: 'Ese movimiento ya está registrado: hay que deshacerlo primero' }); return }
+    await prisma.$transaction(movs.map(m => prisma.movimientoBanco.update({
+      where: { id: m.id }, data: { estado: 'traspaso', registroId: movs.find(x => x.id !== m.id)?.id ?? null, resueltoEn: new Date() },
+    })))
+    res.json({ ok: true })
+  } catch (e) {
+    console.error('[MovimientosBanco:traspaso]', e)
+    res.status(500).json({ error: 'No se pudo guardar' })
+  }
+})
+
+router.post('/separar', validate(idsSchema), async (req: Request, res: Response): Promise<void> => {
+  try {
+    await prisma.movimientoBanco.updateMany({ where: { id: { in: (req.body as z.infer<typeof idsSchema>).ids }, userId: req.user!.userId }, data: { noTraspaso: true } })
+    res.json({ ok: true })
+  } catch (e) {
+    console.error('[MovimientosBanco:separar]', e)
+    res.status(500).json({ error: 'No se pudo guardar' })
   }
 })
 

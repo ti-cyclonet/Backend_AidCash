@@ -5,7 +5,7 @@ import { prisma } from '../config/database.js'
 import { categoriaDelUsuario as categoriaHogarDelUsuario, avisarGastoHogar } from '../lib/hogar.js'
 import { authMiddleware } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
-import { nombreRequerido } from '../lib/validacion.js'
+import { fechaDelMovimiento, fechaParaGuardar, nombreRequerido } from '../lib/validacion.js'
 import { hogarHabilitado, resolverPlan } from '../lib/planes.js'
 import { respuestaFuncion } from '../middleware/limit-enforcement.js'
 import { recordMissionAction, recordOnboardingAction } from '../lib/missions.js'
@@ -58,6 +58,9 @@ const createSchema = z.object({
   // segunda llamada y, si fallaba, quedaba el gasto sin descontar. Los
   // clientes viejos (PWA en caché) no lo mandan y siguen descontando ellos.
   descontarBilletera: z.boolean().optional(),
+  // Cuándo se hizo el gasto, si se registra después (movimientos del banco):
+  // con esa fecha sale en el historial y cuenta en el periodo en que fue.
+  fecha: fechaDelMovimiento,
 })
 
 const updateSchema = z.object({
@@ -201,7 +204,8 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
       return
     }
 
-    const periodo = await currentUserPeriodo(userId)
+    const createdAt = fechaParaGuardar(req.body.fecha)
+    const [periodo, periodoActual] = await Promise.all([currentUserPeriodo(userId, createdAt), currentUserPeriodo(userId)])
 
     let expense
     if (tarjetaId) {
@@ -221,7 +225,7 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
           data: { id: installmentId, tarjetaId, cuotaMensual: incrementoCuota, cuotasTotal: numCuotas, descripcion: nombre },
         }),
         prisma.impulseExpense.create({
-          data: { userId, nombre, monto, categoria, periodo, esHormiga, budgetCategoryId, sharedCategoryId, tarjetaId, installmentId },
+          data: { userId, nombre, monto, categoria, periodo, esHormiga, budgetCategoryId, sharedCategoryId, tarjetaId, installmentId, createdAt },
         }),
         prisma.debt.update({
           where: { id: tarjetaId },
@@ -231,7 +235,7 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
       expense = createdExpense
     } else {
       const crear = prisma.impulseExpense.create({
-        data: { userId, nombre, monto, categoria, periodo, esHormiga, budgetCategoryId, sharedCategoryId },
+        data: { userId, nombre, monto, categoria, periodo, esHormiga, budgetCategoryId, sharedCategoryId, createdAt },
       })
       expense = descontarBilletera
         ? (await prisma.$transaction([crear, prisma.user.update({ where: { id: userId }, data: planPocketDeduction('libre', monto) })]))[0]
@@ -242,7 +246,7 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
     await recordOnboardingAction(userId, 'primer_gasto')
 
     // ¿Este gasto hizo cruzar el 80% o el 100% del límite de su categoría?
-    const alertaCategoria = budgetCategoryId ? await alertaTrasGasto(userId, budgetCategoryId, monto) : null
+    const alertaCategoria = budgetCategoryId ? await alertaTrasGasto(userId, budgetCategoryId, monto, createdAt) : null
     if (alertaCategoria) {
       sendPushToUser(userId, {
         title: alertaCategoria.nivel === 'excedido' ? `Te pasaste en ${alertaCategoria.categoria}` : `Vas en el ${alertaCategoria.porcentaje}% de ${alertaCategoria.categoria}`,
@@ -258,7 +262,7 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
     // Con tarjeta o crédito de compras: ¿quedó cerca o por encima del cupo? (solo aviso)
     const avisoCupo = tarjetaId ? avisoDeCupo(await serializarUnaDeuda(tarjetaId)) : null
 
-    res.status(201).json({ expense, categoriaAutomatica, alertaCategoria, hogar, avisoCupo, billeteraDescontada: !!descontarBilletera && !tarjetaId })
+    res.status(201).json({ expense, categoriaAutomatica, alertaCategoria, hogar, avisoCupo, billeteraDescontada: !!descontarBilletera && !tarjetaId, esPeriodoActual: periodo === periodoActual })
   } catch (error) {
     console.error('[CreateImpulse]', error)
     res.status(500).json({ error: 'Error al registrar gasto hormiga' })

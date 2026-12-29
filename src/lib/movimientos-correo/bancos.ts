@@ -14,29 +14,39 @@ export interface BancoCorreo {
   nombre: string
   /** Dominio de envío (vale también cualquier subdominio) */
   dominios: string[]
+  /** Cómo la nombra la gente en una tarjeta o crédito, sin tildes (si falta, su nombre) */
+  alias?: string[]
+  /** Solo presta (Addi, Sistecrédito…): lo que se compra ahí siempre es a crédito */
+  soloCredito?: boolean
 }
 
 export const BANCOS_CORREO: BancoCorreo[] = [
   { id: 'bancolombia', nombre: 'Bancolombia', dominios: ['bancolombia.com.co', 'notificacionesbancolombia.com', 'bancolombia.com'] },
   { id: 'davivienda', nombre: 'Davivienda', dominios: ['davivienda.com', 'davivienda.com.co'] },
   { id: 'bbva', nombre: 'BBVA', dominios: ['bbva.com.co', 'bbva.com'] },
-  { id: 'bogota', nombre: 'Banco de Bogotá', dominios: ['bancodebogota.com.co', 'bancodebogota.com'] },
-  { id: 'occidente', nombre: 'Banco de Occidente', dominios: ['bancodeoccidente.com.co'] },
+  { id: 'bogota', nombre: 'Banco de Bogotá', alias: ['bogota'], dominios: ['bancodebogota.com.co', 'bancodebogota.com'] },
+  { id: 'occidente', nombre: 'Banco de Occidente', alias: ['occidente'], dominios: ['bancodeoccidente.com.co'] },
   { id: 'popular', nombre: 'Banco Popular', dominios: ['bancopopular.com.co'] },
-  { id: 'avvillas', nombre: 'Banco AV Villas', dominios: ['avvillas.com.co'] },
-  { id: 'colpatria', nombre: 'Scotiabank Colpatria', dominios: ['scotiabankcolpatria.com', 'colpatria.com'] },
+  { id: 'avvillas', nombre: 'Banco AV Villas', alias: ['av villas', 'avvillas'], dominios: ['avvillas.com.co'] },
+  { id: 'colpatria', nombre: 'Scotiabank Colpatria', alias: ['colpatria', 'scotiabank'], dominios: ['scotiabankcolpatria.com', 'colpatria.com'] },
   { id: 'itau', nombre: 'Itaú', dominios: ['itau.co', 'itau.com.co'] },
-  { id: 'cajasocial', nombre: 'Banco Caja Social', dominios: ['bancocajasocial.com'] },
-  { id: 'falabella', nombre: 'Banco Falabella', dominios: ['bancofalabella.com.co'] },
-  { id: 'nu', nombre: 'Nu', dominios: ['nu.com.co', 'nubank.com.br', 'nu.com.mx'] },
-  { id: 'lulo', nombre: 'Lulo Bank', dominios: ['lulobank.com'] },
+  { id: 'cajasocial', nombre: 'Banco Caja Social', alias: ['caja social'], dominios: ['bancocajasocial.com'] },
+  { id: 'falabella', nombre: 'Banco Falabella', alias: ['falabella', 'cmr'], dominios: ['bancofalabella.com.co'] },
+  { id: 'nu', nombre: 'Nu', alias: ['nu', 'nubank'], dominios: ['nu.com.co', 'nubank.com.br', 'nu.com.mx'] },
+  { id: 'lulo', nombre: 'Lulo Bank', alias: ['lulo'], dominios: ['lulobank.com'] },
   { id: 'nequi', nombre: 'Nequi', dominios: ['nequi.com.co'] },
   { id: 'daviplata', nombre: 'DaviPlata', dominios: ['daviplata.com'] },
-  { id: 'rappipay', nombre: 'RappiPay', dominios: ['rappipay.co', 'rappipay.com'] },
-  { id: 'serfinanza', nombre: 'Banco Serfinanza', dominios: ['bancoserfinanza.com'] },
-  { id: 'agrario', nombre: 'Banco Agrario', dominios: ['bancoagrario.gov.co'] },
-  { id: 'gnb', nombre: 'Banco GNB Sudameris', dominios: ['gnbsudameris.com.co'] },
-  { id: 'pichincha', nombre: 'Banco Pichincha', dominios: ['bancopichincha.com.co'] },
+  { id: 'rappipay', nombre: 'RappiPay', alias: ['rappi', 'rappipay', 'rappicard'], dominios: ['rappipay.co', 'rappipay.com'] },
+  { id: 'serfinanza', nombre: 'Banco Serfinanza', alias: ['serfinanza', 'olimpica'], dominios: ['bancoserfinanza.com'] },
+  { id: 'agrario', nombre: 'Banco Agrario', alias: ['agrario'], dominios: ['bancoagrario.gov.co'] },
+  { id: 'gnb', nombre: 'Banco GNB Sudameris', alias: ['gnb', 'sudameris'], dominios: ['gnbsudameris.com.co'] },
+  { id: 'pichincha', nombre: 'Banco Pichincha', alias: ['pichincha'], dominios: ['bancopichincha.com.co'] },
+  { id: 'finandina', nombre: 'Banco Finandina', alias: ['finandina'], dominios: ['bancofinandina.com'] },
+  // Solo crédito: tarjetas y compras a cuotas
+  { id: 'rappicard', nombre: 'RappiCard', alias: ['rappi', 'rappicard', 'rappipay'], soloCredito: true, dominios: ['rappicard.co'] },
+  { id: 'addi', nombre: 'Addi', alias: ['addi'], soloCredito: true, dominios: ['addi.com'] },
+  { id: 'sistecredito', nombre: 'Sistecrédito', alias: ['sistecredito'], soloCredito: true, dominios: ['sistecredito.com'] },
+  { id: 'tuya', nombre: 'Tuya', alias: ['tuya', 'tarjeta exito', 'tarjeta alkosto', 'tarjeta carulla'], soloCredito: true, dominios: ['tuya.com.co'] },
 ]
 
 const terminaEn = (dominio: string, base: string) => dominio === base || dominio.endsWith('.' + base)

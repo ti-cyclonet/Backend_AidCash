@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
+import { fechaDelMovimiento, fechaParaGuardar } from '../lib/validacion.js'
 import rateLimit from 'express-rate-limit'
 import { prisma } from '../config/database.js'
 import { authMiddleware } from '../middleware/auth.js'
@@ -80,6 +81,8 @@ const walletIncomeSchema = z.object({
   // Obligaciones pendientes que ve el usuario (las calcula el cliente, igual
   // que en el plan semanal): definen cuánto de este ingreso se sugiere ahorrar
   obligacionesPendientes: z.number().min(0).max(1e12).optional(),
+  // Cuándo llegó, si se registra después (movimientos del banco)
+  fecha: fechaDelMovimiento,
 }).strict()
 
 const walletAvanceSchema = z.object({
@@ -89,6 +92,7 @@ const walletAvanceSchema = z.object({
   // Lo que cobró el banco por hacer el avance: va a la deuda, no a la billetera
   comision: z.number().min(0).default(0),
   descripcion: z.string().trim().max(120).optional(),
+  fecha: fechaDelMovimiento,
 }).strict()
 
 const saldoInicialSchema = z.object({
@@ -442,7 +446,7 @@ router.post('/wallet/income', walletLimiter, validate(walletIncomeSchema), async
     // Transacción: crear registro + actualizar wallet + cashBalance
     const [record, updated] = await prisma.$transaction([
       prisma.incomeRecord.create({
-        data: { userId, monto, tipo, descripcion: descripcion || null, aAhorro, aObligaciones, aLibre, aEndeudamiento, ahorroSugerido },
+        data: { userId, monto, tipo, descripcion: descripcion || null, aAhorro, aObligaciones, aLibre, aEndeudamiento, ahorroSugerido, createdAt: fechaParaGuardar(req.body.fecha) },
       }),
       prisma.user.update({
         where: { id: userId },
@@ -531,7 +535,7 @@ router.post('/wallet/avance-tarjeta', walletLimiter, validate(walletAvanceSchema
         data: { id: installmentId, tarjetaId, cuotaMensual, cuotasTotal: cuotas, descripcion: `Avance${descripcion ? ` · ${descripcion}` : ''}` },
       }),
       prisma.incomeRecord.create({
-        data: { userId, monto, tipo: 'avance', descripcion: descripcion || `Avance ${tarjeta.nombre}`, installmentId, aAhorro, aObligaciones, aLibre, aEndeudamiento },
+        data: { userId, monto, tipo: 'avance', descripcion: descripcion || `Avance ${tarjeta.nombre}`, installmentId, aAhorro, aObligaciones, aLibre, aEndeudamiento, createdAt: fechaParaGuardar(req.body.fecha) },
       }),
       prisma.user.update({
         where: { id: userId },

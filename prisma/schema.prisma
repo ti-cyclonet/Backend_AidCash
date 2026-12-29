@@ -1329,13 +1329,14 @@ model MovimientoBanco {
   lectura       String    // patron | ia
   textoOriginal String    @map("texto_original")
   huella        String
-  estado        String    @default("pendiente") // pendiente | registrado | descartado
+  estado        String    @default("pendiente") // pendiente | registrado | descartado | traspaso (entre sus propias cuentas)
   budgetCategoryId String? @map("budget_category_id") // categoría sugerida
   nombreSugerido String? @map("nombre_sugerido") // "Gasolina EDS La 45"; null = no se supo qué es
   rubro         String?   // lib/movimientos-correo/comercios.ts (restaurante, gasolina…)
   esHormiga     Boolean?  @map("es_hormiga")
   clasificado   Boolean   @default(false)
-  registroId    String?   @map("registro_id") // gasto (impulse_expenses) o ingreso (income_records), según tipo
+  noTraspaso    Boolean   @default(false) @map("no_traspaso") // dijo que no fue entre sus cuentas
+  registroId    String?   @map("registro_id") // gasto (impulse_expenses), ingreso o avance (income_records) o pago de un crédito (debt_payments)
   resueltoEn    DateTime? @map("resuelto_en")
   createdAt     DateTime  @default(now()) @map("created_at")
 

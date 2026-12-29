@@ -28,6 +28,7 @@ export interface PayDebtResult {
   liquidada: boolean
   /** Línea de crédito que quedó en $0 (sigue activa: su cupo queda libre). */
   enCeros: boolean
+  pagoId: string
   /** Periodo al que quedó asignado el pago (puede ser el siguiente o uno atrasado). */
   periodo: string
   esPeriodoActual: boolean
@@ -50,6 +51,8 @@ export interface OpcionesPago {
    * y no en $182.000: el periodo queda cubierto sin dejar $2.000 pendientes.
    */
   cuotaCompleta?: boolean
+  /** Cuándo se pagó de verdad, si se registra después: es la que sale en el historial */
+  fecha?: Date
 }
 
 /** Tasa mensual máxima que se acepta como "observada" (más que esto es un saldo mal digitado, no un interés). */
@@ -180,6 +183,11 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
   const cuotaAjustada = !!opciones.cuotaCompleta && faltaCuota > 0
   const cuotaCubierta = totalPaidThisPeriod >= cuotaVigente || cuotaAjustada
 
+  // "Deshacer el último pago" rebobina por fecha: un pago registrado tarde
+  // nunca queda antes de otro que ya estaba en el periodo.
+  const ultimoPago = Math.max(0, ...paymentsThisPeriod.map(p => p.createdAt.getTime()))
+  const pagadoEn = opciones.fecha ? new Date(Math.max(opciones.fecha.getTime(), ultimoPago + 1)) : undefined
+
   const walletDeductionData = planPocketDeduction('obligaciones', montoPago)
 
   const paymentId = randomUUID()
@@ -221,6 +229,7 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
         saldoPosterior: nuevoSaldo,
         periodo,
         saldoBanco: opciones.saldoReal !== undefined ? nuevoSaldo : null,
+        ...(pagadoEn ? { createdAt: pagadoEn } : {}),
       },
     }),
     prisma.user.update({ where: { id: userId }, data: walletDeductionData }),
@@ -262,6 +271,7 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
     saldoNuevo: nuevoSaldo,
     liquidada: nuevoEstado === 'saldada',
     enCeros,
+    pagoId: paymentId,
     periodo,
     esPeriodoActual,
     tasaObservadaMensual,

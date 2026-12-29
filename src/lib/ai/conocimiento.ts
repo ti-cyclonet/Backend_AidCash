@@ -401,9 +401,23 @@ banco": Kiri NO entra al banco ni pide claves. La idea:
  2) El correo del usuario (Gmail, Outlook…) le pasa SOLO esas alertas a su dirección personal de Kiri
  (algo como k3fx9…@movimientos.cyclonet.com.co; está en la página Movimientos con el botón Copiar).
  3) Kiri lee la alerta (comercio, valor, tarjeta) y le manda un aviso: "¿Lo registramos como gasto?".
- En Movimientos aparece la tarjeta: elige categoría (Kiri recuerda la de cada comercio), tarjeta de
- crédito o "De mi plata" y toca Registrar, o "No lo anotes". "Registrar todos" confirma todos con lo
- que Kiri sugiere. Nada se registra sin que confirme.
+ En Movimientos aparece la tarjeta: elige categoría (Kiri recuerda la de cada comercio), con qué pagó
+ ("De mi plata" o "A crédito") y toca Registrar, o "No lo anotes". "Registrar todos" confirma todos con
+ lo que Kiri sugiere. Nada se registra sin que confirme.
+- Fecha: la tarjeta muestra el día y la hora en que pasó de verdad (se toca para corregirla). Aunque lo
+ registre una semana después, en el historial queda con esa fecha.
+- Compras a crédito (tarjeta de crédito, RappiCard, Addi, Sistecrédito, Tuya…): Kiri las reconoce y
+ sugiere cuál de sus tarjetas o créditos es; si no, el usuario toca "A crédito" y la elige, con las
+ cuotas. No salen de la billetera: se suman a lo que debe ahí. Si esa tarjeta no está en Kiri, el botón
+ "Agregar … a Kiri" la crea en $0 y después se completa en Obligaciones.
+- Avance en efectivo: la plata entra a la billetera y queda como deuda en la tarjeta. Pago de una
+ tarjeta o crédito: baja la deuda y sale de la billetera, no es un gasto nuevo.
+- Sueldo: si lo que llega se acerca o pasa de su sueldo base, Kiri sugiere "Sueldo"; puede cambiarlo a
+ "Ingreso extra".
+- Entre sus propias cuentas: si recibe alertas de dos bancos y pasa plata de uno a otro, Kiri junta la
+ salida y la entrada en una sola tarjeta ("Pasaste plata entre tus cuentas"). Con "Sí, es mi plata" no
+ cuenta como gasto ni ingreso, y si ya había anotado una de las dos, la quita. "No, son dos" las deja
+ separadas. Si solo le llega una de las dos alertas: "Fue entre mis cuentas" en esa tarjeta.
 - Seguridad: Kiri solo acepta correos de bancos conocidos y con la firma digital (DKIM) de ese banco,
  así nadie puede meterle movimientos falsos escribiendo a su dirección. Kiri no ve el resto de su
  correo: solo lo que el filtro le reenvía. Para apagarlo, borra el filtro o la regla en su correo. Si
@@ -411,7 +425,7 @@ banco": Kiri NO entra al banco ni pide claves. La idea:
  de recibir (tendría que actualizar el filtro).
 - Bancos que lee: Bancolombia, Davivienda, BBVA, Banco de Bogotá, Occidente, Popular, AV Villas,
  Scotiabank Colpatria, Itaú, Caja Social, Falabella, Nu, Lulo Bank, Nequi, DaviPlata, RappiPay,
- Serfinanza, Agrario, GNB Sudameris y Pichincha.
+ Serfinanza, Agrario, GNB Sudameris, Pichincha, Finandina, RappiCard, Addi, Sistecrédito y Tuya.
 - Si la página dice "Muy pronto", el servicio aún se está activando: no se puede configurar todavía.
 - La página Movimientos tiene la guía con botones que abren Gmail u Outlook en el lugar exacto, la
  búsqueda del filtro lista para copiar según los bancos que marque, y el estado (Esperando tu primer
