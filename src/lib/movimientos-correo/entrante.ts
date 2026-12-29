@@ -9,7 +9,9 @@
  *    correo traer una firma DKIM válida de ese mismo dominio. La firma DKIM
  *    sobrevive al reenvío automático, así que se puede comprobar aquí. Sin eso
  *    cualquiera podría meterle movimientos falsos escribiéndole a su dirección.
- *    También vale un reenvío a mano desde el correo de su propia cuenta (firmado).
+ *    También vale lo que reenvía el propio usuario (firmado): desde el correo de
+ *    su cuenta o desde otro que haya dicho que es suyo (reenvio.ts). Lo que no
+ *    sirve queda anotado (User.correoUltimo) para decirle qué corregir.
  * 4. Se lee el movimiento (patrones y, si no, Gemini) y queda pendiente de
  *    confirmar, con una notificación: "¿Registramos $45.000 en Éxito?". Ahí mismo
  *    se decide qué es (comercios.ts): nombre, categoría y si es gasto hormiga.
@@ -24,12 +26,14 @@ import { normalizarTexto } from '../categorias.js'
 import { bancoPorDominio, dominioDe, firmaAlineada } from './bancos.js'
 import { leerAlerta, leerConIA, type MovimientoLeido } from './leer.js'
 import { contextoCredito, elegirCredito, esEntidadDeCredito, operacionDe, pareceNomina } from './credito.js'
+import { avisarMovimiento } from './aviso.js'
+import { MAX_POR_APROBAR, POR_APROBAR, bancoCitado, bancoNombrado, certificadoPorArc, guardarUltimo, preguntarRemitente } from './reenvio.js'
 import { traspasosPendientes } from './traspasos.js'
 import { clasificarGasto, comercioDesconocido, nombreBonito, type Clasificacion } from './comercios.js'
 
 export type ResultadoCorreo =
   | 'sin_destinatario' | 'usuario_desconocido' | 'confirmacion_gmail'
-  | 'remitente_no_valido' | 'firma_no_valida' | 'no_es_movimiento' | 'duplicado' | 'creado'
+  | 'remitente_por_aprobar' | 'remitente_no_valido' | 'firma_no_valida' | 'no_es_movimiento' | 'duplicado' | 'creado'
 
 // ─── La dirección de cada usuario ───────────────────────────────────────────
 
@@ -79,8 +83,6 @@ export interface CorreoEntrante {
 const huellaDe = (banco: string, m: MovimientoLeido) => createHash('sha256')
   .update([banco, m.tipo, m.monto.toFixed(2), m.ultimos4 ?? '', m.fecha.toISOString().slice(0, 16), normalizarTexto(m.comercio)].join('|'))
   .digest('hex').slice(0, 40)
-
-const fmt = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
 
 /** El código de Kiri dentro de las direcciones a las que llegó */
 function codigoDeDestinatarios(lista: string[]): string | null {
@@ -141,7 +143,7 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   const codigo = codigoDeDestinatarios(destinatarios)
   if (!codigo) return { resultado: 'sin_destinatario' }
 
-  const user = await prisma.user.findUnique({ where: { correoMovimientos: codigo }, select: { id: true, correo: true, correoMovimientosDesde: true, tipoIngreso: true, frecuenciaIngreso: true, ingresoBase: true, ingresoQuincena1: true, ingresoQuincena2: true } })
+  const user = await prisma.user.findUnique({ where: { correoMovimientos: codigo }, select: { id: true, correo: true, correosReenvio: true, correoMovimientosDesde: true, tipoIngreso: true, frecuenciaIngreso: true, ingresoBase: true, ingresoQuincena1: true, ingresoQuincena2: true } })
   if (!user) return { resultado: 'usuario_desconocido' }
 
   const de = parsed.from?.value?.[0]?.address?.toLowerCase() ?? ''
@@ -150,9 +152,8 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   const texto = (parsed.text || (typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]+>/g, ' ') : '')).replace(/\s+/g, ' ').trim()
 
   // Firmas DKIM válidas del correo (dominios que lo respaldan)
-  const firmas = await dkimVerify(Buffer.isBuffer(correo.crudo) ? correo.crudo : Buffer.from(correo.crudo), correo.resolver ? { resolver: correo.resolver as never } : undefined)
-    .then(r => r.results.filter(x => x.status?.result === 'pass').map(x => x.signingDomain.toLowerCase()))
-    .catch(() => [] as string[])
+  const dkim = await dkimVerify(Buffer.isBuffer(correo.crudo) ? correo.crudo : Buffer.from(correo.crudo), correo.resolver ? { resolver: correo.resolver as never } : undefined).catch(() => null)
+  const firmas = (dkim?.results ?? []).filter(x => x.status?.result === 'pass').map(x => (x.signingDomain ?? '').toLowerCase())
   const sinFirma = !!correo.sinFirma && env.NODE_ENV !== 'production'
   const firmadoPor = (d: string) => sinFirma || firmas.some(f => firmaAlineada(f, d))
 
@@ -170,19 +171,22 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
 
   // 3. Seguridad: un banco conocido con su firma, o el propio usuario reenviando a mano
   const banco = bancoPorDominio(dominio)
-  const reenvioPropio = !!user.correo && de === user.correo.toLowerCase() && firmadoPor(dominio)
-  if (!banco && !reenvioPropio) {
+  const firmado = firmadoPor(dominio)
+  // El suyo, u otro que ya dijo que es suyo. Uno nuevo se le pregunta si trae la alerta de un banco
+  const esSuyo = !banco && firmado && [user.correo?.toLowerCase(), ...user.correosReenvio].includes(de)
+  const citado = banco ? null : bancoCitado(texto)
+  const porAprobar = !banco && !esSuyo && firmado && !!citado
+  const noSirve = async (resultado: 'remitente_no_valido' | 'firma_no_valida' | 'no_es_movimiento') => { await guardarUltimo(user.id, { resultado, de, firmado }); return { resultado } }
+  if (!banco && !esSuyo && !porAprobar) {
     console.warn(`[MovimientosCorreo] remitente no reconocido: ${dominio || '(sin remitente)'}`)
-    return { resultado: 'remitente_no_valido' }
+    return noSirve('remitente_no_valido')
   }
-  if (banco && !firmadoPor(dominio)) {
+  if (banco && !firmado && !(await certificadoPorArc((dkim as { arc?: never } | null)?.arc, dominio, correo.resolver))) {
     console.warn(`[MovimientosCorreo] ${dominio} sin firma DKIM válida (firmas: ${firmas.join(', ') || 'ninguna'})`)
-    return { resultado: 'firma_no_valida' }
+    return noSirve('firma_no_valida')
   }
-  // Reenviado a mano: el banco es el del correo original que va adentro
-  const bancoNombre = banco?.nombre
-    ?? bancoPorDominio(dominioDe(texto.match(/(?:de|from):\s*[^<\n]*<?([^\s>]+@[^\s>]+)>?/i)?.[1] ?? ''))?.nombre
-    ?? 'Tu banco'
+  // Reenviado: el banco es el del correo original que va adentro
+  const bancoNombre = (banco ?? citado ?? bancoNombrado(`${asunto} ${texto}`))?.nombre ?? 'Tu banco'
 
   // 4. Leer el movimiento
   const fechaCorreo = parsed.date ?? new Date()
@@ -193,14 +197,30 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   let mov = leerAlerta(cuerpo, fechaCorreo, opc)
   const lectura = mov ? 'patron' : 'ia'
   if (!mov) mov = await leerConIA(cuerpo, fechaCorreo, opc)
-  if (!mov) return { resultado: 'no_es_movimiento' }
+  if (!mov) return noSirve('no_es_movimiento')
 
   // Ya llegan correos del banco: el reenvío quedó funcionando
-  if (!user.correoMovimientosDesde) await prisma.user.update({ where: { id: user.id }, data: { correoMovimientosDesde: new Date(), reenvioGmailUrl: null } })
+  if (!user.correoMovimientosDesde && !porAprobar) await prisma.user.update({ where: { id: user.id }, data: { correoMovimientosDesde: new Date(), reenvioGmailUrl: null } })
 
   const huella = huellaDe(bancoNombre, mov)
   const ya = await prisma.movimientoBanco.findUnique({ where: { userId_huella: { userId: user.id, huella } }, select: { id: true } })
   if (ya) return { resultado: 'duplicado', movimientoId: ya.id }
+
+  // Llegó desde un correo que no conocemos: se guarda aparte hasta que diga si es suyo
+  if (porAprobar) {
+    const [deEste, enEspera, rechazados] = await Promise.all([
+      prisma.movimientoBanco.count({ where: { userId: user.id, estado: POR_APROBAR, remitente: de } }),
+      prisma.movimientoBanco.count({ where: { userId: user.id, estado: POR_APROBAR } }),
+      prisma.movimientoBanco.count({ where: { userId: user.id, estado: 'rechazado', remitente: de } }),
+    ])
+    if (rechazados || enEspera >= MAX_POR_APROBAR) return { resultado: 'remitente_no_valido' }
+    await prisma.movimientoBanco.create({ data: {
+      userId: user.id, tipo: mov.tipo, monto: mov.monto, comercio: mov.comercio, banco: bancoNombre, ultimos4: mov.ultimos4, medio: mov.medio, fecha: mov.fecha,
+      lectura, textoOriginal: cuerpo.slice(0, 1500), huella, estado: POR_APROBAR, remitente: de,
+    } })
+    if (!deEste) preguntarRemitente(user.id, de).catch(() => {})
+    return { resultado: 'remitente_por_aprobar' }
+  }
 
   // Un avance o el pago de la tarjeta no es una compra: no se le busca comercio ni categoría
   const operacion = operacionDe({ ...mov, banco: bancoNombre, texto: cuerpo })
@@ -222,28 +242,14 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   const creditoId = elegirCredito({ banco: bancoNombre, ultimos4: mov.ultimos4, comercio, medio: mov.medio, operacion, texto: cuerpo }, creditos, aprendido)
   const credito = creditos.find(x => x.id === creditoId)?.nombre ?? null
   const nomina = mov.tipo === 'ingreso' ? pareceNomina(mov.monto, cuerpo, user) : null
-  const detalle = [fmt(mov.monto), c.nombre, credito ? `va a ${credito}` : categoria?.nombre].filter(Boolean).join(' · ')
-
   // ¿Es la otra mitad de una transferencia entre sus propias cuentas?
   const traspaso = (await traspasosPendientes(user.id).catch(() => [])).find(t => t.salida.id === creado.id || t.entrada.id === creado.id)
-  if (traspaso) {
-    sendPushToUser(user.id, {
-      title: '¿Pasaste plata entre tus cuentas?',
-      body: `${fmt(mov.monto)} de ${traspaso.salida.banco} a ${traspaso.entrada.banco}. No cuenta como gasto ni como ingreso.`,
-      tag: `movimiento-${creado.id}`, url: '/movimientos',
-    }).catch(() => {})
-    return { resultado: 'creado', movimientoId: creado.id }
-  }
 
-  sendPushToUser(user.id, {
-    title: nomina ? '¿Te llegó la nómina?' : mov.tipo === 'ingreso' ? '¿Te llegó esta plata?'
-      : operacion === 'pago_credito' ? '¿Registramos este pago?' : operacion === 'avance' ? '¿Registramos este avance?'
-      : c.nombre ? '¿Lo registramos como gasto?' : '¿En qué fue este gasto?',
-    body: nomina ? `${fmt(mov.monto)}. Toca para registrarla como sueldo.`
-      : mov.tipo === 'ingreso' ? `${fmt(mov.monto)}${c.nombre ? ` de ${c.nombre}` : ''}. Toca para registrarlo como ingreso.`
-      : c.nombre ? detalle
-      : `${fmt(mov.monto)} con ${bancoNombre}. Ponle nombre y regístralo.`,
-    tag: `movimiento-${creado.id}`, url: '/movimientos',
+  // Al celular y a la campana: qué pasó y si lo registra
+  avisarMovimiento(user.id, creado.id, {
+    tipo: mov.tipo, monto: mov.monto, banco: bancoNombre, nombre: c.nombre, operacion, credito,
+    aCredito: mov.medio === 'tarjeta_credito', categoria: categoria?.nombre ?? null, nomina: !!nomina,
+    traspaso: traspaso ? { de: traspaso.salida.banco, a: traspaso.entrada.banco } : null,
   }).catch(() => {})
 
   return { resultado: 'creado', movimientoId: creado.id }

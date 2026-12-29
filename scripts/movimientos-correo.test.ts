@@ -5,6 +5,8 @@
 import assert from "node:assert/strict"
 import { leerAlerta, leerMonto } from "../src/lib/movimientos-correo/leer"
 import { cuotasDe, elegirCredito, operacionDe, pareceNomina, type CreditoUsuario } from "../src/lib/movimientos-correo/credito"
+import { textoAviso, type DatosAviso } from "../src/lib/movimientos-correo/aviso"
+import { traducir } from "../src/lib/i18n"
 import { emparejar, type MovParaTraspaso } from "../src/lib/movimientos-correo/traspasos"
 import { nombreBonito, rubroConocido } from "../src/lib/movimientos-correo/comercios"
 
@@ -218,6 +220,26 @@ t("una transferencia entre dos bancos propios se junta", () => {
   assert.deepEqual(pares([mov("Bancolombia", "Compraste $500.000 en EXITO con tu T.Deb *1234", "2026-12-08T10:00:00"), mov("Nequi", "Recibiste $500.000 en tu Nequi", "2026-12-08T11:00:00")]), [], "una compra no")
   assert.deepEqual(pares([sale, mov("Bancolombia", "Recibiste una transferencia por $500.000 en tu cuenta *1234", "2026-12-08T10:01:00")]), [], "la misma cuenta no")
   assert.equal(pares([sale, entra, mov("Bancolombia", "Transferiste $500.000 a la cuenta *9988 desde tu cuenta *1234", "2026-12-09T10:00:00")]).length, 1, "cada uno en una sola pareja")
+})
+
+t("el aviso dice qué pasó y pregunta si se registra (también en inglés)", () => {
+  const base: DatosAviso = { tipo: "gasto", monto: 45000, banco: "Bancolombia", nombre: "Éxito", operacion: "compra", credito: null, aCredito: false, categoria: "Mercado", nomina: false }
+  const casos: [Partial<DatosAviso>, string, string][] = [
+    [{}, "Gastaste $45.000 en Éxito", "¿Lo registramos en Mercado?"],
+    [{ credito: "Visa Oro", aCredito: true }, "Gastaste $45.000 en Éxito", "¿Lo registramos en Visa Oro?"],
+    [{ aCredito: true }, "Gastaste $45.000 en Éxito", "Fue a crédito: dinos a cuál tarjeta va y regístralo."],
+    [{ nombre: "" }, "Hiciste un gasto de $45.000 con Bancolombia", "¿En qué fue? Entra, ponle nombre y regístralo."],
+    [{ operacion: "avance", credito: "Visa Oro" }, "Hiciste un avance de $45.000", "¿Lo registramos en Visa Oro?"],
+    [{ operacion: "pago_credito" }, "Pagaste $45.000 de Bancolombia", "¿Registramos el pago? Así baja lo que debes."],
+    [{ tipo: "ingreso", nombre: "Empresa XYZ", nomina: true }, "Te llegaron $45.000 de Empresa XYZ", "¿Es tu sueldo? Entra y regístralo con un toque."],
+    [{ traspaso: { de: "Bancolombia", a: "Nequi" } }, "Pasaste $45.000 de Bancolombia a Nequi", "¿Es plata tuya? Confírmalo y no cuenta como gasto ni como ingreso."],
+  ]
+  for (const [cambio, title, body] of casos) {
+    const a = textoAviso({ ...base, ...cambio })
+    assert.deepEqual(a, { title, body })
+    assert.notEqual(traducir(a.title, "en"), a.title, a.title)
+    assert.notEqual(traducir(a.body, "en"), a.body, a.body)
+  }
 })
 
 console.log(`${ok} pruebas ok`)

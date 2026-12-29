@@ -166,6 +166,8 @@ model User {
   correoMovimientos      String?  @unique @map("correo_movimientos")
   correoMovimientosDesde DateTime? @map("correo_movimientos_desde") // primer correo del banco que llegó
   reenvioGmailUrl        String?  @map("reenvio_gmail_url")         // enlace para aprobar el reenvío de Gmail
+  correosReenvio         String[] @default([]) @map("correos_reenvio") // otros correos suyos desde los que reenvía
+  correoUltimo           Json?    @map("correo_ultimo")             // el último que llegó y no sirvió: { resultado, de, firmado, cuando }
   movimientosBanco       MovimientoBanco[]
 
   // Relaciones Phase 3 — Social
@@ -1329,7 +1331,8 @@ model MovimientoBanco {
   lectura       String    // patron | ia
   textoOriginal String    @map("texto_original")
   huella        String
-  estado        String    @default("pendiente") // pendiente | registrado | descartado | traspaso (entre sus propias cuentas)
+  estado        String    @default("pendiente") // pendiente | registrado | descartado | traspaso (entre sus propias cuentas) | por_aprobar / rechazado (vino de un correo que no se sabe si es suyo)
+  remitente     String? // ese correo
   budgetCategoryId String? @map("budget_category_id") // categoría sugerida
   nombreSugerido String? @map("nombre_sugerido") // "Gasolina EDS La 45"; null = no se supo qué es
   rubro         String?   // lib/movimientos-correo/comercios.ts (restaurante, gasolina…)

@@ -4,6 +4,7 @@
  *   GET  /api/movimientos-banco/estado      dirección, si ya llegan correos, enlace de Gmail
  *   POST /api/movimientos-banco/direccion   dirección nueva (la anterior deja de recibir)
  *   POST /api/movimientos-banco/gmail-listo ya aprobó el reenvío en Gmail
+ *   POST /api/movimientos-banco/remitente   { correo, esMio } responde "¿este correo es tuyo?"
  *   GET  /api/movimientos-banco             los pendientes de confirmar
  *   POST /api/movimientos-banco/:id/registrado { gastoId | ingresoId | pagoId }
  *   POST /api/movimientos-banco/:id/descartar
@@ -28,6 +29,8 @@ import { requireFeature } from '../middleware/limit-enforcement.js'
 import { asegurarDireccion, cambiarDireccion, clasificarPendientes, direccionDe } from '../lib/movimientos-correo/entrante.js'
 import { categoriaNuevaPara } from '../lib/movimientos-correo/comercios.js'
 import { contextoCredito, cuotasDe, elegirCredito, operacionDe, pareceNomina } from '../lib/movimientos-correo/credito.js'
+import { avisoResuelto } from '../lib/movimientos-correo/aviso.js'
+import { remitentesPorAprobar, responderRemitente, type UltimoCorreo } from '../lib/movimientos-correo/reenvio.js'
 import { registroVivo, traspasosPendientes } from '../lib/movimientos-correo/traspasos.js'
 import type { MedioMovimiento, TipoMovimiento } from '../lib/movimientos-correo/leer.js'
 import { BANCOS_CORREO } from '../lib/movimientos-correo/bancos.js'
@@ -40,10 +43,12 @@ router.get('/estado', async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
     const codigo = await asegurarDireccion(userId)
-    const [u, pendientes] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId }, select: { correoMovimientosDesde: true, reenvioGmailUrl: true, correo: true } }),
+    const [u, pendientes, porAprobar] = await Promise.all([
+      prisma.user.findUnique({ where: { id: userId }, select: { correoMovimientosDesde: true, reenvioGmailUrl: true, correo: true, correoUltimo: true } }),
       prisma.movimientoBanco.count({ where: { userId, estado: 'pendiente' } }),
+      remitentesPorAprobar(userId),
     ])
+    const ultimo = u?.correoUltimo as unknown as UltimoCorreo | null
     res.json({
       // Sin el buzón de AWS montado los correos no llegarían: la app muestra "muy pronto"
       disponible: !!env.CORREO_ENTRANTE_TOKEN || env.NODE_ENV !== 'production',
@@ -52,6 +57,10 @@ router.get('/estado', async (req: Request, res: Response): Promise<void> => {
       desde: u?.correoMovimientosDesde ?? null,
       reenvioGmailUrl: u?.reenvioGmailUrl ?? null,
       pendientes,
+      // Llegó algo desde un correo que no es el de su cuenta: ¿es suyo?
+      porAprobar,
+      // Lo último que llegó y no se pudo usar (una semana), para decirle qué corregir
+      ultimoCorreo: ultimo && Date.now() - new Date(ultimo.cuando).getTime() < 7 * 864e5 ? ultimo : null,
       bancos: BANCOS_CORREO.map(b => b.nombre),
       // Para armar el filtro del correo con los dominios de sus bancos
       bancosDetalle: BANCOS_CORREO.map(b => ({ id: b.id, nombre: b.nombre, dominios: b.dominios })),
@@ -76,6 +85,19 @@ router.post('/direccion', async (req: Request, res: Response): Promise<void> => 
 router.post('/gmail-listo', async (req: Request, res: Response): Promise<void> => {
   await prisma.user.update({ where: { id: req.user!.userId }, data: { reenvioGmailUrl: null } })
   res.json({ ok: true })
+})
+
+const remitenteSchema = z.object({ correo: z.string().trim().email().max(200), esMio: z.boolean() })
+
+router.post('/remitente', validate(remitenteSchema), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { correo, esMio } = req.body as z.infer<typeof remitenteSchema>
+    if (!(await responderRemitente(req.user!.userId, correo, esMio))) { res.status(404).json({ error: 'No nos ha llegado nada de ese correo' }); return }
+    res.json({ ok: true })
+  } catch (e) {
+    console.error('[MovimientosBanco:remitente]', e)
+    res.status(500).json({ error: 'No se pudo guardar' })
+  }
 })
 
 router.get('/', async (req: Request, res: Response): Promise<void> => {
@@ -128,6 +150,7 @@ router.post('/:id/registrado', validate(registradoSchema), async (req: Request, 
       : await prisma.incomeRecord.count({ where: { id: ingresoId!, userId } })
     if (!existe) { res.status(400).json({ error: 'No encontramos ese registro' }); return }
     await prisma.movimientoBanco.update({ where: { id: mov.id }, data: { estado: 'registrado', registroId: gastoId ?? ingresoId ?? pagoId, resueltoEn: new Date() } })
+    await avisoResuelto(userId, [mov.id])
     res.json({ ok: true })
   } catch (e) {
     console.error('[MovimientosBanco:registrado]', e)
@@ -151,6 +174,7 @@ router.post('/traspaso', validate(idsSchema), async (req: Request, res: Response
     await prisma.$transaction(movs.map(m => prisma.movimientoBanco.update({
       where: { id: m.id }, data: { estado: 'traspaso', registroId: movs.find(x => x.id !== m.id)?.id ?? null, resueltoEn: new Date() },
     })))
+    await avisoResuelto(userId, ids)
     res.json({ ok: true })
   } catch (e) {
     console.error('[MovimientosBanco:traspaso]', e)
@@ -172,6 +196,7 @@ router.post('/:id/descartar', async (req: Request, res: Response): Promise<void>
   try {
     const r = await prisma.movimientoBanco.updateMany({ where: { id: req.params.id as string, userId: req.user!.userId, estado: 'pendiente' }, data: { estado: 'descartado', resueltoEn: new Date() } })
     if (!r.count) { res.status(404).json({ error: 'Movimiento no encontrado' }); return }
+    await avisoResuelto(req.user!.userId, [req.params.id as string])
     res.json({ ok: true })
   } catch (e) {
     console.error('[MovimientosBanco:descartar]', e)

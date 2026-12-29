@@ -7,6 +7,9 @@
 import { generateKeyPairSync } from 'crypto'
 import { dkimSign } from 'mailauth/lib/dkim/sign.js'
 import { prisma } from '../src/config/database.js'
+import { remitentesPorAprobar, responderRemitente } from '../src/lib/movimientos-correo/reenvio.js'
+import { sealMessage } from 'mailauth/lib/arc/index.js'
+import { avisoResuelto } from '../src/lib/movimientos-correo/aviso.js'
 import { env } from '../src/config/env.js'
 import { asegurarDireccion, cambiarDireccion, clasificarPendientes, direccionDe, procesarCorreo } from '../src/lib/movimientos-correo/entrante.js'
 
@@ -51,6 +54,12 @@ async function main() {
     check('Alerta de Bancolombia firmada → movimiento por confirmar', r1.resultado === 'creado', r1)
     const mov = r1.movimientoId ? await prisma.movimientoBanco.findUnique({ where: { id: r1.movimientoId } }) : null
     check('Lee monto, comercio, tarjeta y banco', !!mov && Number(mov.monto) === 45000 && mov.comercio === 'EXITO CALLE 80' && mov.ultimos4 === '1234' && mov.medio === 'tarjeta_credito' && mov.banco === 'Bancolombia' && mov.estado === 'pendiente', mov)
+    await new Promise(r => setTimeout(r, 600))
+    const enCampana = await prisma.notification.findMany({ where: { userId: u.id } })
+    const aviso = enCampana[0]?.data as Record<string, string> | undefined
+    check('El movimiento avisa en la campana y abre su tarjeta', enCampana.length === 1 && /\$45\.000/.test(aviso?.message ?? '') && aviso?.route === `/movimientos?id=${r1.movimientoId}` && aviso?.tipo === `movimiento-${r1.movimientoId}`, enCampana)
+    await avisoResuelto(u.id, [r1.movimientoId!])
+    check('Al registrarlo su aviso queda leído', (await prisma.notification.count({ where: { userId: u.id, read: false } })) === 0)
     check('Queda marcado que ya llegan correos', !!(await prisma.user.findUnique({ where: { id: u.id } }))?.correoMovimientosDesde)
 
     const r2 = await procesarCorreo({ crudo: bueno, resolver })
@@ -81,6 +90,42 @@ async function main() {
     const r4 = await procesarCorreo({ crudo: propio, resolver })
     const movP = r4.movimientoId ? await prisma.movimientoBanco.findUnique({ where: { id: r4.movimientoId } }) : null
     check('Reenviado a mano desde su propio correo (firmado) también vale', r4.resultado === 'creado' && movP?.banco === 'Bancolombia' && movP?.comercio === 'TOSTAO', { r4, movP })
+
+    // ── Outlook "Reenviar a": llega desde el correo del usuario, que no siempre es el de su cuenta ──
+    const otroCorreo = `laura-${stamp}@hotmail.test`
+    const reenviado = async (monto: string, de = otroCorreo) => procesarCorreo({ crudo: await firmado(correo({ de, para, asunto: 'RV: Alertas y Notificaciones', texto: `De: Alertas y Notificaciones <alertasynotificaciones@notificacionesbancolombia.com> Enviado: martes, 8 de diciembre de 2026 14:33 Para: ${de} Asunto: Alertas Bancolombia: Compraste $${monto} en FARMATODO con tu T.Deb *1234, el 08/12/2026 a las 14:32.` }), 'hotmail.test'), resolver })
+    const a1 = await reenviado('21.000'), a2 = await reenviado('22.000')
+    check('Reenviado desde otro correo: no se pierde, se pregunta si es suyo', a1.resultado === 'remitente_por_aprobar' && a2.resultado === 'remitente_por_aprobar' && (await remitentesPorAprobar(u.id))[0]?.movimientos === 2, { a1, a2 })
+    check('…y mientras tanto no sale en los pendientes', (await prisma.movimientoBanco.count({ where: { userId: u.id, estado: 'pendiente', comercio: 'FARMATODO' } })) === 0)
+    await new Promise(r => setTimeout(r, 500))
+    check('…pregunta una sola vez en la campana', (await prisma.notification.count({ where: { userId: u.id, data: { path: ['tipo'], equals: 'correo-reenvio' } } })) === 1)
+    check('No se puede aprobar un correo del que no ha llegado nada', (await responderRemitente(u.id, 'otro@hotmail.test', true)) === false)
+    await responderRemitente(u.id, otroCorreo, true)
+    const aprobados = await prisma.movimientoBanco.findMany({ where: { userId: u.id, estado: 'pendiente', remitente: otroCorreo } })
+    check('"Sí, es mío": aparecen los que esperaban, con su banco', aprobados.length === 2 && aprobados.every(x => x.banco === 'Bancolombia'), aprobados)
+    const a3 = await reenviado('23.000')
+    check('…y los siguientes entran directo', a3.resultado === 'creado', a3)
+    await reenviado('24.000', `extrano-${stamp}@hotmail.test`)
+    await responderRemitente(u.id, `extrano-${stamp}@hotmail.test`, false)
+    check('"No es mío": se descarta y no vuelve a preguntar', (await reenviado('25.000', `extrano-${stamp}@hotmail.test`)).resultado === 'remitente_no_valido' && (await remitentesPorAprobar(u.id)).length === 0)
+    const sinFirmar = await procesarCorreo({ crudo: Buffer.from(correo({ de: otroCorreo, para, asunto: 'RV', texto: 'De: <alertas@bancolombia.com.co> Compraste $26.000 en FARMATODO con tu T.Deb *1234' })), resolver })
+    check('Alguien que finge ser su correo (sin firma) se rechaza', sinFirmar.resultado === 'remitente_no_valido', sinFirmar)
+    await procesarCorreo({ crudo: await firmado(correo({ de: otroCorreo, para, asunto: 'hola', texto: 'probando' }), 'hotmail.test'), resolver })
+    const ult = (await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).correoUltimo as Record<string, unknown> | null
+    check('Un correo de prueba cualquiera queda anotado como "sí llegó"', ult?.resultado === 'no_es_movimiento' && ult.de === otroCorreo, ult)
+    await prisma.movimientoBanco.deleteMany({ where: { userId: u.id, comercio: 'FARMATODO' } })
+
+    // ── Outlook "Redirigir a": sigue siendo del banco, pero la firma se rompe ──
+    const redirigido = async (sella: string, veredicto: string, monto: string) => {
+      const roto = Buffer.from((await firmado(correo({ de: 'alertas@bancolombia.com.co', para, asunto: 'Alerta', texto: 'original' }), 'bancolombia.com.co')).toString().replace('original', `Compraste $${monto} en DROGAS LA 80 con tu T.Deb *1234`))
+      const sello = await sealMessage(roto, { signingDomain: sella, selector: 'kiri', privateKey: pem, authResults: `mx.${sella}; ${veredicto}`, cv: 'none' })
+      return procesarCorreo({ crudo: Buffer.concat([sello, roto]), resolver })
+    }
+    const okArc = await redirigido('microsoft.com', 'dkim=pass header.d=bancolombia.com.co', '31.000')
+    check('Redirigido con la firma rota: vale si Microsoft certifica la del banco', okArc.resultado === 'creado', okArc)
+    check('…no vale si Microsoft dijo que la firma falló', (await redirigido('microsoft.com', 'dkim=fail header.d=bancolombia.com.co', '32.000')).resultado === 'firma_no_valida')
+    check('…ni si lo certifica un desconocido', (await redirigido('estafa.com', 'dkim=pass header.d=bancolombia.com.co', '33.000')).resultado === 'firma_no_valida')
+    await prisma.movimientoBanco.deleteMany({ where: { userId: u.id, comercio: { contains: 'DROGAS' } } })
 
     // Registrar: el gasto lo crea la app; aquí se valida que sea suyo
     const gasto = await prisma.impulseExpense.create({ data: { userId: u.id, nombre: 'EXITO CALLE 80', monto: 45000, periodo: '2026-12-1' } })
