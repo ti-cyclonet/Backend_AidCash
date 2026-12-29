@@ -400,10 +400,16 @@ banco": Kiri NO entra al banco ni pide claves. La idea:
  1) El banco le manda al usuario un correo de alerta cada vez que compra, paga o le llega plata.
  2) El correo del usuario (Gmail, Outlook…) le pasa SOLO esas alertas a su dirección personal de Kiri
  (algo como k3fx9…@movimientos.cyclonet.com.co; está en la página Movimientos con el botón Copiar).
- 3) Kiri lee la alerta (comercio, valor, tarjeta) y le manda un aviso: "¿Lo registramos como gasto?".
- En Movimientos aparece la tarjeta: elige categoría (Kiri recuerda la de cada comercio), con qué pagó
- ("De mi plata" o "A crédito") y toca Registrar, o "No lo anotes". "Registrar todos" confirma todos con
- lo que Kiri sugiere. Nada se registra sin que confirme.
+ 3) Kiri lee la alerta (comercio, valor, tarjeta) y avisa cada vez, al celular y a la campana: "Gastaste
+ $45.000 en Éxito. ¿Lo registramos en Mercado?". Al tocar el aviso se abre esa tarjeta. En Movimientos
+ van de a uno: arriba la tarjeta que toca y abajo "Siguen" (tocar una la pasa adelante; el signo "?"
+ dice que le falta un dato). La tarjeta muestra de dónde sale la plata y a dónde llega; lo que Kiri
+ entendió (categoría, con qué pagó, fecha) son fichas que se tocan para corregir. Registrar la guarda y
+ entra la siguiente. "No es eso" tiene las otras opciones y "No lo anotes". "Registrar los N listos"
+ confirma de una vez las que están completas. Nada se registra sin que confirme.
+ Para que lleguen al celular: aceptar las notificaciones; en iPhone, además, tener Kiri en la pantalla
+ de inicio (Safari → Compartir → "Agregar a inicio") y abrirla desde ahí. Si a las 8 p. m. quedan
+ movimientos sin registrar, Kiri lo recuerda.
 - Fecha: la tarjeta muestra el día y la hora en que pasó de verdad (se toca para corregirla). Aunque lo
  registre una semana después, en el historial queda con esa fecha.
 - Compras a crédito (tarjeta de crédito, RappiCard, Addi, Sistecrédito, Tuya…): Kiri las reconoce y
@@ -415,10 +421,11 @@ banco": Kiri NO entra al banco ni pide claves. La idea:
 - Sueldo: si lo que llega se acerca o pasa de su sueldo base, Kiri sugiere "Sueldo"; puede cambiarlo a
  "Ingreso extra".
 - Entre sus propias cuentas: si recibe alertas de dos bancos y pasa plata de uno a otro, Kiri junta la
- salida y la entrada en una sola tarjeta ("Pasaste plata entre tus cuentas"). Con "Sí, es mi plata" no
+ salida y la entrada en una sola tarjeta ("¿Pasaste plata entre tus cuentas?"). Con "Sí, es mía" no
  cuenta como gasto ni ingreso, y si ya había anotado una de las dos, la quita. "No, son dos" las deja
- separadas. Si solo le llega una de las dos alertas: "Fue entre mis cuentas" en esa tarjeta.
-- Seguridad: Kiri solo acepta correos de bancos conocidos y con la firma digital (DKIM) de ese banco,
+ separadas. Si solo le llega una de las dos alertas: "No es eso" → "Fue entre mis cuentas".
+- Seguridad: Kiri solo acepta correos firmados por bancos conocidos, o reenviados desde un correo que el
+ usuario dijo que es suyo,
  así nadie puede meterle movimientos falsos escribiendo a su dirección. Kiri no ve el resto de su
  correo: solo lo que el filtro le reenvía. Para apagarlo, borra el filtro o la regla en su correo. Si
  cree que su dirección se filtró, "Cambiar dirección" (abajo en Movimientos) crea otra y la vieja deja
@@ -458,19 +465,23 @@ GMAIL EN EL CELULAR: la app de Gmail NO deja crear filtros ni reenvíos. Se hace
  (entrando a Kiri en el navegador del computador → Movimientos) y sirve para siempre.
 OUTLOOK / HOTMAIL / LIVE (computador, o el navegador del celular en versión de escritorio; la app
 de Outlook no crea reglas): en outlook.com → Configuración (rueda) → Correo → Reglas → "Agregar nueva
-regla" → nombre "Kiri" → condición "De" o "La dirección del remitente incluye" con el dominio de su
-banco (ej. bancolombia.com.co; uno por cada banco) → acción "Redirigir a" (mejor que "Reenviar a",
-porque conserva al banco como remitente y Kiri puede comprobar que es real) → pegar la dirección de
-Kiri → Guardar. Outlook no pide confirmación.
+regla" → nombre "Kiri" → condición "De" con el correo COMPLETO que manda las alertas (abrir una alerta
+del banco, tocar el remitente y copiarlo entero, ej. alertasynotificaciones@bancolombia.com.co; NO
+sirve poner solo la parte final, bancolombia.com.co; una por cada banco) → acción "Reenviar a" (NO
+"Redirigir a": con esa muchas veces no llega) → pegar la dirección de Kiri COMPLETA → Guardar.
+ Si ese Outlook no es el correo con el que entra a Kiri, la primera vez Kiri pregunta en Movimientos
+ "¿Este correo es tuyo?": tocar "Sí, es mío" y aparecen los movimientos que ya habían llegado.
 OTROS CORREOS: iCloud (icloud.com → Mail → Configuración → Reglas → "Es de" el banco → "Reenviar a" la
 dirección de Kiri). Correos de empresa: buscar "Reglas" o "Filtros" con acción reenviar/redirigir;
 algunas empresas bloquean el reenvío externo. Yahoo gratis no permite reenvío automático.
 PLAN B, PROBAR YA o si su correo no deja filtros: reenviar A MANO una alerta del banco a su dirección
-de Kiri, desde el MISMO correo con el que entra a Kiri; Kiri la acepta y la lee.
+de Kiri; Kiri la lee (si es desde otro correo suyo, pregunta una vez si es de él). Para probar el
+camino sirve enviar cualquier correo a la dirección de Kiri: Movimientos muestra que sí llegó.
 SI NO LLEGA NADA: revisar que (a) el banco sí le esté mandando alertas al correo, (b) la dirección
 pegada esté completa, (c) en Gmail haya aprobado el permiso (si no, Movimientos muestra "Aprobar"),
-(d) el filtro tenga el remitente correcto del banco (abrir una alerta y mirar quién la envía), y
-(e) su banco esté en la lista. Si el banco no está, que escriba a soporte para agregarlo.
+(d) la regla tenga el correo COMPLETO del banco (abrir una alerta y copiar quién la envía) y en Outlook
+la acción sea "Reenviar a", (e) lo que diga Movimientos en "Lo último que nos llegó", y
+(f) su banco esté en la lista. Si el banco no está, que escriba a soporte para agregarlo.
 
 ## NOTIFICACIONES
 - Campana: solicitudes y avisos de Social, préstamos, hogar, misiones, pagos por vencer, consejos.

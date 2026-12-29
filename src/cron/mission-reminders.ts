@@ -128,11 +128,20 @@ export async function runExpenseReminders(now: Date = new Date(), soloUsuarios?:
       select: { userId: true },
     }),
   ])
+  // Si ya llegaron alertas de su banco, no hay que escribirlos: basta confirmarlos
+  const porRegistrar = new Map((await prisma.movimientoBanco.groupBy({ by: ['userId'], where: { userId: { in: ids }, estado: 'pendiente' }, _count: true })).map(x => [x.userId, x._count]))
   const excluir = new Set([...conGastos, ...yaAvisados].map((x) => x.userId))
   let enviados = 0
   for (const u of candidatos) {
     if (excluir.has(u.id)) continue
-    await avisar(u.id, {
+    const n = porRegistrar.get(u.id) ?? 0
+    await avisar(u.id, n > 0 ? {
+      title: n === 1 ? 'Tienes 1 movimiento por registrar' : `Tienes ${n} movimientos por registrar`,
+      body: 'Llegaron de tu banco. Entra, confírmalos con un toque y quedas al día.',
+      tag: 'registrar-gastos',
+      tipo: 'registrar-gastos',
+      url: '/movimientos',
+    } : {
       title: '¿Registraste tus gastos de hoy?',
       body: `${u.nombre.split(' ')[0]}, anota lo que gastaste hoy aunque sea poco: así tu presupuesto y tu jardín muestran la realidad.`,
       tag: 'registrar-gastos',
