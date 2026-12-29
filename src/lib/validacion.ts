@@ -13,6 +13,24 @@ export const MONTO_MAXIMO = 5_000_000_000
 /** Nombre de un movimiento/obligación: sin espacios sueltos y de largo razonable. */
 export const nombreRequerido = z.string().trim().min(1, 'El nombre es requerido').max(120, 'El nombre es muy largo (máximo 120 caracteres)')
 
+/**
+ * Cuándo pasó de verdad un movimiento que se registra después (la compra de
+ * hace una semana que avisó el banco). Omitida = ahora.
+ */
+export const fechaDelMovimiento = z.string().datetime({ offset: true, message: 'La fecha no es válida' })
+  .refine(v => {
+    const dias = (Date.now() - new Date(v).getTime()) / 86_400_000
+    return dias > -1 && dias < 400
+  }, 'La fecha no puede ser futura ni de hace más de un año')
+  .optional()
+
+/** La fecha con que se guarda: nunca en el futuro */
+export const fechaParaGuardar = (v: string | undefined): Date => {
+  const ahora = new Date()
+  const d = v ? new Date(v) : ahora
+  return d > ahora ? ahora : d
+}
+
 /** Días del mes en que se paga: "15" o, en quincenal, "15,30" (cada uno de 1 a 31). */
 export const diasDelMes = z.string().trim().refine(
   v => /^\d{1,2}(\s*,\s*\d{1,2})?$/.test(v) && v.split(',').every(d => { const n = Number(d.trim()); return n >= 1 && n <= 31 }),

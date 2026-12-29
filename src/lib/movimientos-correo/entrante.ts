@@ -23,6 +23,8 @@ import { sendPushToUser } from '../push.js'
 import { normalizarTexto } from '../categorias.js'
 import { bancoPorDominio, dominioDe, firmaAlineada } from './bancos.js'
 import { leerAlerta, leerConIA, type MovimientoLeido } from './leer.js'
+import { contextoCredito, elegirCredito, esEntidadDeCredito, operacionDe, pareceNomina } from './credito.js'
+import { traspasosPendientes } from './traspasos.js'
 import { clasificarGasto, comercioDesconocido, nombreBonito, type Clasificacion } from './comercios.js'
 
 export type ResultadoCorreo =
@@ -94,10 +96,10 @@ function codigoDeDestinatarios(lista: string[]): string | null {
  * Qué es un movimiento ya leído. Si los patrones no hallaron el comercio, se le
  * pregunta a Gemini con el texto de la alerta antes de rendirse.
  */
-async function identificar(userId: string, mov: Pick<MovimientoLeido, 'tipo' | 'monto' | 'comercio'>, texto: string, fecha: Date, conIA = true): Promise<{ comercio: string; clasificacion: Clasificacion; resuelto: boolean }> {
+async function identificar(userId: string, mov: Pick<MovimientoLeido, 'tipo' | 'monto' | 'comercio'>, texto: string, fecha: Date, conIA = true, entidadCredito = false): Promise<{ comercio: string; clasificacion: Clasificacion; resuelto: boolean }> {
   let comercio = mov.comercio
   if (comercioDesconocido(comercio) && conIA) {
-    const ia = await leerConIA(texto, fecha)
+    const ia = await leerConIA(texto, fecha, { entidadCredito })
     if (ia && !comercioDesconocido(ia.comercio)) comercio = ia.comercio
   }
   const clasificacion: Clasificacion = mov.tipo === 'gasto'
@@ -118,9 +120,9 @@ export async function clasificarPendientes(userId: string): Promise<void> {
   if (!viejos.length) return
   const procesar = async (m: typeof viejos[number], conIA: boolean) => {
     const tipo = m.tipo as MovimientoLeido['tipo']
-    const releido = leerAlerta(m.textoOriginal, m.fecha)
+    const releido = leerAlerta(m.textoOriginal, m.fecha, { entidadCredito: esEntidadDeCredito(m.banco) })
     const comercio = comercioDesconocido(m.comercio) && releido?.tipo === tipo ? releido.comercio : m.comercio
-    const r = await identificar(userId, { tipo, monto: Number(m.monto), comercio }, m.textoOriginal, m.fecha, conIA)
+    const r = await identificar(userId, { tipo, monto: Number(m.monto), comercio }, m.textoOriginal, m.fecha, conIA, esEntidadDeCredito(m.banco))
     if (!r.resuelto) return false
     await prisma.movimientoBanco.updateMany({
       where: { id: m.id, estado: 'pendiente' },
@@ -139,7 +141,7 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   const codigo = codigoDeDestinatarios(destinatarios)
   if (!codigo) return { resultado: 'sin_destinatario' }
 
-  const user = await prisma.user.findUnique({ where: { correoMovimientos: codigo }, select: { id: true, correo: true, correoMovimientosDesde: true } })
+  const user = await prisma.user.findUnique({ where: { correoMovimientos: codigo }, select: { id: true, correo: true, correoMovimientosDesde: true, tipoIngreso: true, frecuenciaIngreso: true, ingresoBase: true, ingresoQuincena1: true, ingresoQuincena2: true } })
   if (!user) return { resultado: 'usuario_desconocido' }
 
   const de = parsed.from?.value?.[0]?.address?.toLowerCase() ?? ''
@@ -185,9 +187,12 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   // 4. Leer el movimiento
   const fechaCorreo = parsed.date ?? new Date()
   const cuerpo = `${asunto}. ${texto}`.slice(0, 4000)
-  let mov = leerAlerta(cuerpo, fechaCorreo)
+  const entidadCredito = esEntidadDeCredito(bancoNombre)
+  // Un reenvío a mano puede ser de una compra de hace meses: vale la fecha que dice la alerta
+  const opc = { entidadCredito, diasAtras: banco ? undefined : 400 }
+  let mov = leerAlerta(cuerpo, fechaCorreo, opc)
   const lectura = mov ? 'patron' : 'ia'
-  if (!mov) mov = await leerConIA(cuerpo, fechaCorreo)
+  if (!mov) mov = await leerConIA(cuerpo, fechaCorreo, opc)
   if (!mov) return { resultado: 'no_es_movimiento' }
 
   // Ya llegan correos del banco: el reenvío quedó funcionando
@@ -197,7 +202,12 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   const ya = await prisma.movimientoBanco.findUnique({ where: { userId_huella: { userId: user.id, huella } }, select: { id: true } })
   if (ya) return { resultado: 'duplicado', movimientoId: ya.id }
 
-  const { comercio, clasificacion: c } = await identificar(user.id, mov, cuerpo, fechaCorreo)
+  // Un avance o el pago de la tarjeta no es una compra: no se le busca comercio ni categoría
+  const operacion = operacionDe({ ...mov, banco: bancoNombre, texto: cuerpo })
+  const especial = operacion === 'avance' ? 'Avance en efectivo' : operacion === 'pago_credito' ? `Pago ${comercioDesconocido(mov.comercio) ? bancoNombre : nombreBonito(mov.comercio)}` : null
+  const { comercio, clasificacion: c }: { comercio: string; clasificacion: Clasificacion } = especial
+    ? { comercio: mov.comercio, clasificacion: { nombre: especial, rubro: operacion === 'avance' ? 'retiro' : 'deuda', budgetCategoryId: null, esHormiga: false } }
+    : await identificar(user.id, mov, cuerpo, fechaCorreo, true, entidadCredito)
   const categoria = c.budgetCategoryId ? await prisma.budgetCategory.findUnique({ where: { id: c.budgetCategoryId }, select: { nombre: true } }) : null
   const creado = await prisma.movimientoBanco.create({
     data: {
@@ -207,11 +217,31 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
     },
   })
 
+  // ¿Va a uno de sus créditos? ¿Es la nómina? Solo para decirlo en el aviso
+  const { creditos, aprendido } = mov.tipo === 'gasto' ? await contextoCredito(user.id) : { creditos: [], aprendido: new Map<string, string>() }
+  const creditoId = elegirCredito({ banco: bancoNombre, ultimos4: mov.ultimos4, comercio, medio: mov.medio, operacion, texto: cuerpo }, creditos, aprendido)
+  const credito = creditos.find(x => x.id === creditoId)?.nombre ?? null
+  const nomina = mov.tipo === 'ingreso' ? pareceNomina(mov.monto, cuerpo, user) : null
+  const detalle = [fmt(mov.monto), c.nombre, credito ? `va a ${credito}` : categoria?.nombre].filter(Boolean).join(' · ')
+
+  // ¿Es la otra mitad de una transferencia entre sus propias cuentas?
+  const traspaso = (await traspasosPendientes(user.id).catch(() => [])).find(t => t.salida.id === creado.id || t.entrada.id === creado.id)
+  if (traspaso) {
+    sendPushToUser(user.id, {
+      title: '¿Pasaste plata entre tus cuentas?',
+      body: `${fmt(mov.monto)} de ${traspaso.salida.banco} a ${traspaso.entrada.banco}. No cuenta como gasto ni como ingreso.`,
+      tag: `movimiento-${creado.id}`, url: '/movimientos',
+    }).catch(() => {})
+    return { resultado: 'creado', movimientoId: creado.id }
+  }
+
   sendPushToUser(user.id, {
-    title: mov.tipo === 'ingreso' ? '¿Te llegó esta plata?' : c.nombre ? '¿Lo registramos como gasto?' : '¿En qué fue este gasto?',
-    body: mov.tipo === 'ingreso'
-      ? `${fmt(mov.monto)}${c.nombre ? ` de ${c.nombre}` : ''}. Toca para registrarlo como ingreso.`
-      : c.nombre ? `${fmt(mov.monto)} · ${c.nombre}${categoria ? ` · ${categoria.nombre}` : ''}`
+    title: nomina ? '¿Te llegó la nómina?' : mov.tipo === 'ingreso' ? '¿Te llegó esta plata?'
+      : operacion === 'pago_credito' ? '¿Registramos este pago?' : operacion === 'avance' ? '¿Registramos este avance?'
+      : c.nombre ? '¿Lo registramos como gasto?' : '¿En qué fue este gasto?',
+    body: nomina ? `${fmt(mov.monto)}. Toca para registrarla como sueldo.`
+      : mov.tipo === 'ingreso' ? `${fmt(mov.monto)}${c.nombre ? ` de ${c.nombre}` : ''}. Toca para registrarlo como ingreso.`
+      : c.nombre ? detalle
       : `${fmt(mov.monto)} con ${bancoNombre}. Ponle nombre y regístralo.`,
     tag: `movimiento-${creado.id}`, url: '/movimientos',
   }).catch(() => {})

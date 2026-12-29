@@ -4,6 +4,8 @@
  */
 import assert from "node:assert/strict"
 import { leerAlerta, leerMonto } from "../src/lib/movimientos-correo/leer"
+import { cuotasDe, elegirCredito, operacionDe, pareceNomina, type CreditoUsuario } from "../src/lib/movimientos-correo/credito"
+import { emparejar, type MovParaTraspaso } from "../src/lib/movimientos-correo/traspasos"
 import { nombreBonito, rubroConocido } from "../src/lib/movimientos-correo/comercios"
 
 let ok = 0
@@ -95,6 +97,127 @@ t("nombre que se entiende", () => {
   assert.equal(nombreBonito("OXXO 00231"), "Oxxo")
   assert.equal(nombreBonito("NETFLIX.COM"), "Netflix")
   assert.equal(nombreBonito("Éxito Calle 80"), "Éxito Calle 80")
+})
+
+// ─── Crédito ───
+const op = (txt: string, banco = "Bancolombia") => {
+  const entidad = ["Addi", "Sistecrédito", "Tuya", "RappiCard"].includes(banco)
+  const m = leerAlerta(txt, correo, { entidadCredito: entidad })!
+  return { ...m, operacion: operacionDe({ ...m, banco, texto: txt }) }
+}
+
+t("compra a crédito: tarjeta, RappiCard, Addi, Sistecrédito", () => {
+  const casos: [string, string, string][] = [
+    ["Compraste $45.000 en EXITO con tu T.Cred *1234, el 08/12/2026 a las 14:32", "Bancolombia", "EXITO"],
+    ["Compra aprobada por $89.900 en KOAJ con tu Tarjeta de Crédito terminada en 5566", "Davivienda", "KOAJ"],
+    ["Pagaste $30.000 en LA BRASA ROJA con tu RappiCard *7788", "RappiPay", "LA BRASA ROJA"],
+    ["Tu compra por $320.000 en TOTTO fue aprobada. La pagarás en 3 cuotas.", "Addi", "TOTTO"],
+    ["Hiciste una compra a crédito por $210.000 en CALZATODO a 4 cuotas", "Sistecrédito", "CALZATODO"],
+    ["Realizaste un pago por $50.000 en FARMATODO con tu tarjeta de crédito *1234", "BBVA", "FARMATODO"],
+  ]
+  for (const [txt, banco, comercio] of casos) {
+    const m = op(txt, banco)
+    assert.equal(m.tipo, "gasto", txt); assert.equal(m.medio, "tarjeta_credito", txt); assert.equal(m.operacion, "compra", txt); assert.equal(m.comercio, comercio, txt)
+  }
+})
+
+t("débito y cuenta no son crédito, aunque el correo ofrezca créditos", () => {
+  assert.equal(op("Compraste $20.000 en ARA con tu T.Deb *1234. Conoce nuestros créditos y tarjetas de crédito.").medio, "debito")
+  assert.equal(op("Transferiste $20.000 a JUAN PEREZ desde tu cuenta de ahorros, etc. Solicita tu crédito en la App").medio, "cuenta")
+})
+
+t("avances: en cajero o por la app", () => {
+  for (const txt of ["Realizaste un avance por $200.000 en CAJERO CALLE 72 con tu T.Cred *1234", "Avance en efectivo por $500.000 con tu tarjeta de crédito *1234", "Retiraste $300.000 en CAJERO CENTRO con tu T.Cred *1234"]) {
+    assert.equal(op(txt).operacion, "avance", txt); assert.equal(op(txt).tipo, "gasto", txt)
+  }
+  assert.equal(op("Compraste $20.000 en DROGUERIA AVANCE con tu T.Cred *1234").operacion, "compra")
+  assert.equal(op("Retiraste $300.000 en CAJERO CENTRO con tu T.Deb *1234").operacion, "compra")
+})
+
+t("pagar la tarjeta no es una compra con la tarjeta", () => {
+  const casos: [string, string][] = [
+    ["Recibimos el pago de tu tarjeta de crédito *1234 por $450.000 el 08/12/2026", "Bancolombia"],
+    ["Recibimos tu abono por $450.000 a tu tarjeta de crédito *1234", "Davivienda"],
+    ["Pagaste $120.000 a tu crédito desde tu cuenta *4455", "BBVA"],
+    ["Recibimos tu pago por $80.000. Gracias por estar al día.", "Addi"],
+    ["Pagaste $80.000 a ADDI desde tu cuenta de ahorros *4455", "Bancolombia"],
+    ["Compraste $80.000 en SISTECREDITO con tu T.Deb *1234", "Bancolombia"],
+  ]
+  for (const [txt, banco] of casos) { const m = op(txt, banco); assert.equal(m.operacion, "pago_credito", txt); assert.equal(m.tipo, "gasto", txt); assert.notEqual(m.medio, "tarjeta_credito", txt) }
+})
+
+t("cuotas", () => {
+  assert.equal(cuotasDe("Compra por $100.000 a 12 cuotas"), 12)
+  assert.equal(cuotasDe("La pagarás en 3 cuotas sin interés"), 3)
+  assert.equal(cuotasDe("Número de cuotas: 6"), 6)
+  assert.equal(cuotasDe("Compra por $100.000 en EXITO"), null)
+})
+
+t("a cuál de sus créditos va", () => {
+  const c = (id: string, nombre: string, tipoDeuda = "TARJETA_CREDITO", acreedor = ""): CreditoUsuario => ({ id, nombre, tipoDeuda, acreedor, banco: null })
+  const mios = [c("bc", "Visa Bancolombia"), c("nu", "Nu"), c("ad", "Addi", "CREDITO_COMPRAS"), c("cas", "Hipoteca", "PRESTAMO", "Davivienda")]
+  const de = (banco: string, txt: string, creditos = mios, aprendido = new Map<string, string>()) => { const m = op(txt, banco); return elegirCredito({ ...m, banco, texto: txt }, creditos, aprendido) }
+  const compra = "Compraste $45.000 en EXITO con tu tarjeta de crédito *1234"
+  assert.equal(de("Bancolombia", compra), "bc")
+  assert.equal(de("Nu", compra), "nu")
+  assert.equal(de("Addi", "Tu compra por $320.000 en TOTTO fue aprobada"), "ad")
+  assert.equal(de("BBVA", compra), null, "una tarjeta que no tiene en Kiri no se adivina")
+  assert.equal(de("Bancolombia", "Compraste $45.000 en EXITO con tu T.Deb *9999"), null, "débito sale de su plata")
+  assert.equal(de("Bancolombia", compra, [c("a", "Visa Bancolombia 1234"), c("b", "Master Bancolombia 5678")]), "a")
+  assert.equal(de("Bancolombia", compra, [c("a", "Visa Bancolombia"), c("b", "Master Bancolombia")]), null, "dos del mismo banco: que elija")
+  assert.equal(de("Bancolombia", compra, [c("a", "Visa Bancolombia"), c("b", "Master Bancolombia")], new Map([["Bancolombia|1234", "b"]])), "b")
+  assert.equal(de("BBVA", compra, [c("t", "Tarjeta")]), "t")
+  assert.equal(de("Bancolombia", "Pagaste $80.000 a ADDI desde tu cuenta *4455"), "ad")
+  assert.equal(de("Davivienda", "Pagaste $900.000 a tu crédito desde tu cuenta *4455"), "cas")
+  assert.equal(de("Addi", "Avance en efectivo por $50.000 con tu tarjeta de crédito"), null, "los avances son solo de tarjetas")
+})
+
+t("la nómina se sugiere si se acerca o pasa del sueldo base", () => {
+  const mensual = { tipoIngreso: "fijo", frecuenciaIngreso: "mensual", ingresoBase: 2000000 }
+  assert.equal(pareceNomina(1840000, "Recibiste una transferencia", mensual), "monto")
+  assert.equal(pareceNomina(2600000, "Recibiste una transferencia", mensual), "monto")
+  assert.equal(pareceNomina(1000000, "Recibiste una transferencia", mensual), null)
+  assert.equal(pareceNomina(950000, "Recibiste una transferencia", { ...mensual, frecuenciaIngreso: "quincenal" }), "monto")
+  assert.equal(pareceNomina(300000, "Pago de nómina por $300.000", mensual), "texto")
+  assert.equal(pareceNomina(5000000, "Recibiste una transferencia", { tipoIngreso: "variable", frecuenciaIngreso: "mensual", ingresoBase: 2000000 }), null)
+})
+
+t("la fecha en que pasó de verdad", () => {
+  const f = (txt: string, dia = correo, diasAtras?: number) => { const d = leerAlerta("Compraste $20.000 en ARA " + txt, dia, { diasAtras })!.fecha; return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].join("-") }
+  assert.equal(f("el 3 de diciembre de 2026 a las 7:05 p. m."), "2026-12-3-19-5")
+  assert.equal(f("el 03 dic 2026 09:10"), "2026-12-3-9-10")
+  assert.equal(f("el 03-DIC-2026 09:10"), "2026-12-3-9-10")
+  assert.equal(f("Dec 3, 2026 at 9:10 AM"), "2026-12-3-9-10")
+  assert.equal(f("el 28 de diciembre 10:00", new Date(2027, 0, 4)), "2026-12-28-10-0")
+  assert.equal(f("sin decir cuándo"), "2026-12-8-15-0")
+  assert.equal(f("el 01/09/2026"), "2026-12-8-15-0", "muy vieja para una alerta automática")
+  assert.equal(f("el 01/09/2026 08:00", correo, 400), "2026-9-1-8-0", "reenviada a mano sí")
+  assert.equal(f("vence 01/01/2030. Fecha: 08/12/2026 11:00"), "2026-12-8-11-0")
+})
+
+// ─── Entre sus cuentas ───
+t("una transferencia entre dos bancos propios se junta", () => {
+  let k = 0
+  const mov = (banco: string, txt: string, cuando: string, estado = "pendiente"): MovParaTraspaso => {
+    const m = leerAlerta(txt, new Date(cuando))!
+    return { id: `${banco}-${k++}`, banco, tipo: m.tipo, monto: m.monto, ultimos4: m.ultimos4, medio: m.medio, comercio: m.comercio, fecha: m.fecha, texto: txt, estado, registroId: null }
+  }
+  const yo = "Alfredo Mamby"
+  const sale = mov("Bancolombia", "Transferiste $500.000 a la cuenta *9988 desde tu cuenta *1234", "2026-12-08T10:00:00")
+  const entra = mov("Nequi", "Recibiste $500.000 de ALFREDO MAMBY en tu Nequi", "2026-12-08T10:02:00")
+  const pares = (l: MovParaTraspaso[]) => emparejar(l, yo).map(p => [p.salida.banco, p.entrada.banco].join(">"))
+  assert.deepEqual(pares([sale, entra]), ["Bancolombia>Nequi"])
+  assert.deepEqual(pares([{ ...sale, estado: "registrado" }, entra]), ["Bancolombia>Nequi"], "la salida ya se había anotado como gasto")
+  assert.deepEqual(pares([{ ...sale, estado: "registrado" }, { ...entra, estado: "registrado" }]), [])
+  assert.deepEqual(pares([sale, mov("Davivienda", "Recibiste una transferencia por $500.000", "2026-12-11T09:00:00")]), ["Bancolombia>Davivienda"], "ACH que llega días después")
+  assert.deepEqual(pares([sale, mov("Davivienda", "Recibiste una transferencia por $500.000", "2026-12-20T09:00:00")]), [])
+  assert.deepEqual(pares([sale, mov("Nequi", "Recibiste $480.000 de ALFREDO MAMBY", "2026-12-08T10:02:00")]), [], "otro monto")
+  assert.deepEqual(pares([sale, mov("Nequi", "Recibiste $500.000 de MARIA LOPEZ en tu Nequi", "2026-12-08T11:00:00")]), [], "se la mandó otra persona")
+  assert.deepEqual(pares([mov("Bancolombia", "Transferiste $500.000 a JUAN PEREZ desde tu cuenta *1234", "2026-12-08T10:00:00"), mov("Nequi", "Recibiste $500.000 en tu Nequi", "2026-12-08T11:00:00")]), [], "le mandó a otra persona")
+  assert.deepEqual(pares([sale, mov("Davivienda", "Pago de nómina por $500.000 abonado a tu cuenta", "2026-12-08T11:00:00")]), [], "la nómina no")
+  assert.deepEqual(pares([mov("Bancolombia", "Compraste $500.000 en EXITO con tu T.Deb *1234", "2026-12-08T10:00:00"), mov("Nequi", "Recibiste $500.000 en tu Nequi", "2026-12-08T11:00:00")]), [], "una compra no")
+  assert.deepEqual(pares([sale, mov("Bancolombia", "Recibiste una transferencia por $500.000 en tu cuenta *1234", "2026-12-08T10:01:00")]), [], "la misma cuenta no")
+  assert.equal(pares([sale, entra, mov("Bancolombia", "Transferiste $500.000 a la cuenta *9988 desde tu cuenta *1234", "2026-12-09T10:00:00")]).length, 1, "cada uno en una sola pareja")
 })
 
 console.log(`${ok} pruebas ok`)

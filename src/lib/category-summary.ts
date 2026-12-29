@@ -233,11 +233,13 @@ export async function resumenCategorias(userId: string, alcance: Alcance = 'peri
  * límite del periodo con ESTE gasto? Solo avisa al cruzar el umbral (no en
  * cada gasto posterior), así no se vuelve ruido.
  */
-export async function alertaTrasGasto(userId: string, categoryId: string, montoNuevo: number) {
+export async function alertaTrasGasto(userId: string, categoryId: string, montoNuevo: number, fecha: Date = new Date()) {
   const cat = await prisma.budgetCategory.findFirst({ where: { id: categoryId, userId } })
   if (!cat || Number(cat.montoLimite) <= 0) return null
   const p = await periodosUsuario(userId)
   const rango = rangoCategoria(p, cat.frecuenciaLimite, 'periodo', new Date())
+  // Un gasto viejo registrado hoy no mueve el límite de este periodo
+  if (fecha < rango.inicio) return null
   const movs = (await movimientosEnRango(userId, rango.inicio, rango.fin)).get(categoryId) ?? []
   const gastado = suma(movs)
   const limite = Number(cat.montoLimite)

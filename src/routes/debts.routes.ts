@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../config/database.js'
 import { authMiddleware } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
-import { nombreRequerido, diasDelMes } from '../lib/validacion.js'
+import { nombreRequerido, diasDelMes, fechaDelMovimiento, fechaParaGuardar } from '../lib/validacion.js'
 import { checkLimit, respuestaFuncion } from '../middleware/limit-enforcement.js'
 import { resolverPlan } from '../lib/planes.js'
 import { recordOnboardingAction, recordMissionAction } from '../lib/missions.js'
@@ -105,6 +105,8 @@ const payDebtSchema = z.object({
   saldoReal: z.number().min(0).optional(),
   // "Con este valor quedó pagada la cuota del periodo"
   cuotaCompleta: z.boolean().optional(),
+  // Cuándo se pagó, si se registra después (movimientos del banco)
+  fecha: fechaDelMovimiento,
 })
 
 const marcarPagadoSchema = z.object({
@@ -349,6 +351,7 @@ router.post('/:id/pay', validate(payDebtSchema), async (req: Request, res: Respo
     const result = await payDebtServer(userId, id, req.body.monto, req.body.periodo ?? 'actual', {
       saldoReal: req.body.saldoReal,
       cuotaCompleta: req.body.cuotaCompleta,
+      fecha: req.body.fecha ? fechaParaGuardar(req.body.fecha) : undefined,
     })
     if (!result) {
       res.status(404).json({ error: 'Deuda activa no encontrada' })
