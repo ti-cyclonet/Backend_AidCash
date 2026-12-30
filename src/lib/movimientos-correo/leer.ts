@@ -50,7 +50,7 @@ const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '')
 // Lo que NO es un movimiento: códigos, inicios de sesión, cambios de clave, publicidad
 const NO_ES_MOVIMIENTO = /(codigo|clave dinamica|clave temporal|otp|inicio de sesion|iniciaste sesion|ingreso a (tu|la) (app|banca)|cambio de (clave|contrasena)|actualizaste tus datos|extracto|certificado|te invitamos|promocion|oferta)/i
 // Dicen sin duda que entró plata ("Si recibiste este correo por error" no cuenta)
-const INGRESO_SEGURO = /(recibiste(?! (?:este|un|el) (?:correo|mensaje|email))|te (?:llego|llegaron|enviaron|transfirieron|consignaron|abonaron|pagaron)|abono a (?:tu|su) cuenta|pago de nomina|reembolso|reversion|transferencia recibida|entrada de dinero)/i
+const INGRESO_SEGURO = /(recibiste(?! (?:este|un|el) (?:correo|mensaje|email))|te (?:llego|llegaron|enviaron|transfirieron|consignaron|abonaron|pagaron)|te (?:envio|transfirio|consigno|abono|pago|mando)\b.{0,30}?(?:\$|\bcop|\d)|abono a (?:tu|su) cuenta|pago de nomina|reembolso|reversion|transferencia recibida|entrada de dinero)/i
 // También salen en los pies de página ("seguro de depósitos Fogafín"): valen si van antes que el gasto
 const INGRESO_POSIBLE = /(abonamos|abono|consignacion|deposito|nomina|devolucion)/i
 const ES_GASTO = /(compraste|compra|consumo|pagaste|pago|transferiste|transferencia|enviaste|retiraste|retiro|avance|debito|cargo|cobro)/i
@@ -147,6 +147,9 @@ function leerComercio(texto: string, tipo: TipoMovimiento): string | null {
   }
   const tras_ = (palabra: string) => new RegExp(String.raw`\b${palabra}\s+(${LETRAS}{2,60}?)` + CORTE, 'gi')
   const patrones = (tipo === 'gasto' ? ['en', 'a'] : ['de', 'por']).map(tras_)
+  // "LAURA GOMEZ te envió $50.000": el nombre va antes
+  const envia = tipo === 'ingreso' ? texto.match(/(?:^|[.!¡:,\n]\s*)((?:[A-ZÁÉÍÓÚÑÜ][A-Za-zÁÉÍÓÚÑÜáéíóúñü*]+\s+){1,5})te\s+(?:envi[oó]|transfiri[oó]|consign[oó]|abon[oó]|pag[oó]|mand[oó])(?![a-záéíóúñ])/) : null
+  if (envia && vale(limpiarComercio(envia[1]))) return limpiarComercio(envia[1])
   // Primero justo después del monto (antes suele estar el saludo) y si no,
   // cerca de él: más lejos ya es el pie de página del correo
   const i = Math.max(0, texto.search(MONTO))

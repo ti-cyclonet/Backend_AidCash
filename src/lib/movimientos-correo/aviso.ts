@@ -18,6 +18,8 @@ export interface DatosAviso {
   aCredito: boolean
   categoria: string | null
   nomina: boolean
+  /** Quien lo mandó le debía plata: ya estaba anotado, o cuánto debe */
+  prestamo?: { persona: string; yaAnotado: boolean } | null
   /** Es una transferencia entre sus cuentas */
   traspaso?: { de: string; a: string } | null
 }
@@ -27,6 +29,10 @@ const fmt = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
 export function textoAviso(d: DatosAviso): { title: string; body: string } {
   const plata = fmt(d.monto)
   if (d.traspaso) return { title: `Pasaste ${plata} de ${d.traspaso.de} a ${d.traspaso.a}`, body: '¿Es plata tuya? Confírmalo y no cuenta como gasto ni como ingreso.' }
+  if (d.prestamo) return {
+    title: `${d.prestamo.persona} te pagó ${plata}`,
+    body: d.prestamo.yaAnotado ? 'Ya tenías anotado ese pago. Entra y confírmalo para no contarlo dos veces.' : '¿Es de lo que te debe? Entra y se lo descontamos.',
+  }
   if (d.tipo === 'ingreso') return {
     title: d.nombre ? `Te llegaron ${plata} de ${d.nombre}` : `Te llegaron ${plata} a ${d.banco}`,
     body: d.nomina ? '¿Es tu sueldo? Entra y regístralo con un toque.' : '¿Lo registramos? Entra y confírmalo con un toque.',

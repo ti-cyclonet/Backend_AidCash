@@ -28,6 +28,7 @@ import { leerAlerta, leerConIA, type MovimientoLeido } from './leer.js'
 import { contextoCredito, elegirCredito, esEntidadDeCredito, operacionDe, pareceNomina } from './credito.js'
 import { avisarMovimiento } from './aviso.js'
 import { MAX_POR_APROBAR, POR_APROBAR, bancoCitado, bancoNombrado, certificadoPorArc, guardarUltimo, preguntarRemitente } from './reenvio.js'
+import { contextoPrestamos, elegirDeudor } from './prestamos.js'
 import { traspasosPendientes } from './traspasos.js'
 import { clasificarGasto, comercioDesconocido, nombreBonito, type Clasificacion } from './comercios.js'
 
@@ -242,13 +243,17 @@ export async function procesarCorreo(correo: CorreoEntrante): Promise<{ resultad
   const creditoId = elegirCredito({ banco: bancoNombre, ultimos4: mov.ultimos4, comercio, medio: mov.medio, operacion, texto: cuerpo }, creditos, aprendido)
   const credito = creditos.find(x => x.id === creditoId)?.nombre ?? null
   const nomina = mov.tipo === 'ingreso' ? pareceNomina(mov.monto, cuerpo, user) : null
+  // ¿Lo mandó alguien que le debía?
+  const prestamos = mov.tipo === 'ingreso' ? await contextoPrestamos(user.id).catch(() => null) : null
+  const prestamo = prestamos && elegirDeudor({ tipo: mov.tipo, comercio, monto: mov.monto, fecha: mov.fecha, texto: cuerpo }, prestamos)
   // ¿Es la otra mitad de una transferencia entre sus propias cuentas?
   const traspaso = (await traspasosPendientes(user.id).catch(() => [])).find(t => t.salida.id === creado.id || t.entrada.id === creado.id)
 
   // Al celular y a la campana: qué pasó y si lo registra
   avisarMovimiento(user.id, creado.id, {
     tipo: mov.tipo, monto: mov.monto, banco: bancoNombre, nombre: c.nombre, operacion, credito,
-    aCredito: mov.medio === 'tarjeta_credito', categoria: categoria?.nombre ?? null, nomina: !!nomina,
+    aCredito: mov.medio === 'tarjeta_credito', categoria: categoria?.nombre ?? null, nomina: !!nomina && !prestamo,
+    prestamo: prestamo ? { persona: prestamo.persona, yaAnotado: !!prestamo.yaAnotadoId } : null,
     traspaso: traspaso ? { de: traspaso.salida.banco, a: traspaso.entrada.banco } : null,
   }).catch(() => {})
 

@@ -7,6 +7,8 @@
  *   POST /api/movimientos-banco/remitente   { correo, esMio } responde "¿este correo es tuyo?"
  *   GET  /api/movimientos-banco             los pendientes de confirmar
  *   POST /api/movimientos-banco/:id/registrado { gastoId | ingresoId | pagoId }
+ *   POST /api/movimientos-banco/:id/abono   { clave, fecha? } lo mandó alguien que le debía: baja su deuda y entra a la billetera
+ *                                           { yaAnotadoId } ya había anotado ese pago: solo se enlaza
  *   POST /api/movimientos-banco/:id/descartar
  *   POST /api/movimientos-banco/traspaso    { ids } fue entre sus cuentas: no es gasto ni ingreso
  *   POST /api/movimientos-banco/separar     { ids } no lo fue: no volver a proponerlo
@@ -31,6 +33,7 @@ import { categoriaNuevaPara } from '../lib/movimientos-correo/comercios.js'
 import { contextoCredito, cuotasDe, elegirCredito, operacionDe, pareceNomina } from '../lib/movimientos-correo/credito.js'
 import { avisoResuelto } from '../lib/movimientos-correo/aviso.js'
 import { remitentesPorAprobar, responderRemitente, type UltimoCorreo } from '../lib/movimientos-correo/reenvio.js'
+import { ErrorAbono, abonarDesdeMovimiento, contextoPrestamos, elegirDeudor, enlazarAbono } from '../lib/movimientos-correo/prestamos.js'
 import { registroVivo, traspasosPendientes } from '../lib/movimientos-correo/traspasos.js'
 import type { MedioMovimiento, TipoMovimiento } from '../lib/movimientos-correo/leer.js'
 import { BANCOS_CORREO } from '../lib/movimientos-correo/bancos.js'
@@ -105,23 +108,28 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
     // Los que llegaron antes de saber identificar comercios se leen otra vez
     await clasificarPendientes(userId).catch(e => console.warn('[MovimientosBanco:clasificar]', (e as Error).message))
-    const [lista, { creditos, aprendido }, perfil, traspasos] = await Promise.all([prisma.movimientoBanco.findMany({
+    const [lista, { creditos, aprendido }, perfil, traspasos, prestamos] = await Promise.all([prisma.movimientoBanco.findMany({
       where: { userId, estado: 'pendiente' }, orderBy: { fecha: 'desc' }, take: 100,
       select: { id: true, tipo: true, monto: true, comercio: true, banco: true, ultimos4: true, medio: true, fecha: true, budgetCategoryId: true, createdAt: true, nombreSugerido: true, rubro: true, esHormiga: true, textoOriginal: true },
     }), contextoCredito(userId), prisma.user.findUniqueOrThrow({
       where: { id: userId }, select: { tipoIngreso: true, frecuenciaIngreso: true, ingresoBase: true, ingresoQuincena1: true, ingresoQuincena2: true },
-    }), traspasosPendientes(userId)])
+    }), traspasosPendientes(userId), contextoPrestamos(userId)])
     res.json({
       // Parejas salida → entrada que parecen una transferencia entre sus cuentas
       traspasos,
+      // A quién le prestó y cuánto le debe cada uno (Me deben y Social)
+      deudores: prestamos.deudores.map(({ clave, persona, origen, saldo }) => ({ clave, persona, origen, saldo })),
       movimientos: lista.map(({ textoOriginal, ...m }) => {
         const operacion = operacionDe({ tipo: m.tipo as TipoMovimiento, medio: m.medio as MedioMovimiento | null, comercio: m.comercio, banco: m.banco, texto: textoOriginal })
+        const prestamo = elegirDeudor({ ...m, monto: Number(m.monto), texto: textoOriginal }, prestamos)
         return {
           ...m, monto: Number(m.monto),
+          // Lo mandó alguien que le debe: se propone como pago de ese préstamo
+          prestamo,
           operacion,
           cuotas: m.tipo === 'gasto' ? cuotasDe(textoOriginal) : null,
           creditoSugeridoId: m.tipo === 'gasto' ? elegirCredito({ ...m, operacion, texto: textoOriginal }, creditos, aprendido) : null,
-          nomina: m.tipo === 'ingreso' ? pareceNomina(Number(m.monto), textoOriginal, perfil) : null,
+          nomina: m.tipo === 'ingreso' && !prestamo ? pareceNomina(Number(m.monto), textoOriginal, perfil) : null,
           // Si no tiene una categoría donde encaje, la app le propone crearla
           categoriaNueva: m.tipo === 'gasto' && !m.budgetCategoryId ? categoriaNuevaPara(m.rubro) : null,
           // Lo que escribió el banco, para reconocer el gasto si el nombre no basta
@@ -155,6 +163,29 @@ router.post('/:id/registrado', validate(registradoSchema), async (req: Request, 
   } catch (e) {
     console.error('[MovimientosBanco:registrado]', e)
     res.status(500).json({ error: 'No se pudo marcar' })
+  }
+})
+
+const abonoSchema = z.object({ clave: z.string().min(8).max(200).optional(), fecha: z.string().datetime().optional(), yaAnotadoId: z.string().uuid().optional() })
+  .refine(b => !!b.clave !== !!b.yaAnotadoId, 'Manda clave o yaAnotadoId')
+
+router.post('/:id/abono', validate(abonoSchema), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId, id = req.params.id as string
+    const { clave, fecha, yaAnotadoId } = req.body as z.infer<typeof abonoSchema>
+    if (yaAnotadoId) {
+      if (!(await enlazarAbono(userId, id, yaAnotadoId))) { res.status(404).json({ error: 'No encontramos ese registro' }); return }
+      await avisoResuelto(userId, [id])
+      res.json({ ok: true, abonado: 0, sobra: 0 }); return
+    }
+    const cuando = fecha ? new Date(fecha) : new Date()
+    const r = await abonarDesdeMovimiento(userId, id, clave!, cuando > new Date() ? new Date() : cuando)
+    await avisoResuelto(userId, [id])
+    res.json({ ok: true, ...r })
+  } catch (e) {
+    if (e instanceof ErrorAbono) { res.status(e.status).json({ error: e.message }); return }
+    console.error('[MovimientosBanco:abono]', e)
+    res.status(500).json({ error: 'No se pudo registrar el pago' })
   }
 })
 

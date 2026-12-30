@@ -8,6 +8,7 @@ import { cuotasDe, elegirCredito, operacionDe, pareceNomina, type CreditoUsuario
 import { textoAviso, type DatosAviso } from "../src/lib/movimientos-correo/aviso"
 import { traducir } from "../src/lib/i18n"
 import { emparejar, type MovParaTraspaso } from "../src/lib/movimientos-correo/traspasos"
+import { elegirDeudor, parecido, type ContextoPrestamos } from "../src/lib/movimientos-correo/prestamos"
 import { nombreBonito, rubroConocido } from "../src/lib/movimientos-correo/comercios"
 
 let ok = 0
@@ -222,6 +223,40 @@ t("una transferencia entre dos bancos propios se junta", () => {
   assert.equal(pares([sale, entra, mov("Bancolombia", "Transferiste $500.000 a la cuenta *9988 desde tu cuenta *1234", "2026-12-09T10:00:00")]).length, 1, "cada uno en una sola pareja")
 })
 
+t("el nombre de la transferencia es el de la persona a la que le prestó", () => {
+  const si: [string, string][] = [["Laura Gómez", "LAURA GOMEZ"], ["Laura Gómez", "GOMEZ PEREZ LAURA SOFIA"], ["Laura Sofía Gómez Pérez", "LAURA GOMEZ"], ["Carlos, mi primo", "CARLOS ANDRES RUIZ"], ["Caro", "CAROLINA DIAZ"],
+    ["Juan Pérez", "JUA*** PER***"], ["Laura", "LAURA MARCELA DIAZ"], ["Doña Rosa de la tienda", "ROSA ELENA CRUZ"], ["Laura Gómez", "LAURA"]]
+  for (const [persona, banco] of si) assert.ok(parecido(persona, banco) > 0, persona + " = " + banco)
+  const no: [string, string][] = [["Laura Gómez", "LAURA DIAZ"], ["Laura Gómez", "MARIA GOMEZ"], ["Juan Carlos Pérez", "JUAN CARLOS GOMEZ"], ["Ana", "MARIANA LOPEZ"], ["Laura", "EMPRESA XYZ SAS"], ["Alejandro", "MARIA JOSE ALEJANDRO"], ["Mi primo", "PRIMO TV SAS"]]
+  for (const [persona, banco] of no) assert.equal(parecido(persona, banco), 0, persona + " ≠ " + banco)
+})
+
+t("quién pagó: el más parecido, el del monto exacto, el que ya eligió antes y lo que ya anotó", () => {
+  const d = (clave: string, persona: string, ...saldos: number[]) => ({ clave, persona, origen: "externo" as const, saldo: saldos.reduce((a, b) => a + b, 0), saldos })
+  const ctx = (deudores: ContextoPrestamos["deudores"], o: Partial<ContextoPrestamos> = {}): ContextoPrestamos => ({ deudores, previos: [], aprendido: new Map(), ...o })
+  const m = (comercio: string, monto = 100000, texto = `Recibiste $${monto} de ${comercio}`) => ({ tipo: "ingreso", comercio, monto, fecha: correo, texto })
+  const lauraG = d("externo:laura gomez", "Laura Gómez", 300000), laura = d("externo:laura", "Laura", 100000), lauraD = d("externo:laura diaz", "Laura Díaz", 80000, 20000)
+  assert.equal(elegirDeudor(m("LAURA GOMEZ"), ctx([laura, lauraG]))?.clave, lauraG.clave, "nombre y apellido gana")
+  assert.equal(elegirDeudor(m("LAURA", 70000), ctx([lauraG, lauraD])), null, "dos Lauras: que elija")
+  assert.equal(elegirDeudor(m("LAURA", 80000), ctx([lauraG, lauraD]))?.clave, lauraD.clave, "la que debe justo eso")
+  assert.equal(elegirDeudor(m("EMPRESA XYZ SAS"), ctx([lauraG])), null)
+  assert.equal(elegirDeudor({ ...m("LAURA GOMEZ"), tipo: "gasto" }, ctx([lauraG])), null)
+  assert.equal(elegirDeudor(m("LAURA GOMEZ", 100000, "Pago de nómina de LAURA GOMEZ"), ctx([lauraG])), null, "la nómina no")
+  assert.equal(elegirDeudor(m("Ingreso", 100000, "Recibiste $100.000. Remitente LAURA GOMEZ"), ctx([lauraG]))?.clave, lauraG.clave, "el nombre estaba en el texto")
+  assert.equal(elegirDeudor(m("INVERSIONES LG SAS"), ctx([lauraG], { aprendido: new Map([["inversiones lg sas", lauraG.clave]]) }))?.clave, lauraG.clave, "lo que eligió antes")
+  const previos = [{ id: "ab1", clave: lauraG.clave, persona: "Laura Gómez", monto: 100000, fecha: correo }]
+  assert.equal(elegirDeudor(m("LAURA GOMEZ"), ctx([], { previos }))?.yaAnotadoId, "ab1", "ya lo había anotado, aunque ya no deba nada")
+  assert.equal(elegirDeudor(m("LAURA GOMEZ", 90000), ctx([lauraG], { previos }))?.yaAnotadoId, null, "otro monto es otro pago")
+})
+
+t("el nombre de quien envía, en cualquiera de las formas del banco", () => {
+  const de = (texto: string) => { const m = leerAlerta(texto, correo); return [m?.tipo, m?.monto, m?.comercio] }
+  assert.deepEqual(de("Recibiste $100.000 de LAURA GOMEZ en tu Nequi"), ["ingreso", 100000, "LAURA GOMEZ"])
+  assert.deepEqual(de("Nequi: LAURA GOMEZ te envió $100.000 el 08/12/2026"), ["ingreso", 100000, "LAURA GOMEZ"])
+  assert.deepEqual(de("Bancolombia: Recibiste una transferencia por $100.000 de LAURA GOMEZ en tu cuenta *1234, el 08/12/2026"), ["ingreso", 100000, "LAURA GOMEZ"])
+  assert.equal(leerAlerta("Enviaste $50.000 a LAURA GOMEZ. Tu banco te envio este correo por seguridad", correo)?.tipo, "gasto")
+})
+
 t("el aviso dice qué pasó y pregunta si se registra (también en inglés)", () => {
   const base: DatosAviso = { tipo: "gasto", monto: 45000, banco: "Bancolombia", nombre: "Éxito", operacion: "compra", credito: null, aCredito: false, categoria: "Mercado", nomina: false }
   const casos: [Partial<DatosAviso>, string, string][] = [
@@ -232,6 +267,8 @@ t("el aviso dice qué pasó y pregunta si se registra (también en inglés)", ()
     [{ operacion: "avance", credito: "Visa Oro" }, "Hiciste un avance de $45.000", "¿Lo registramos en Visa Oro?"],
     [{ operacion: "pago_credito" }, "Pagaste $45.000 de Bancolombia", "¿Registramos el pago? Así baja lo que debes."],
     [{ tipo: "ingreso", nombre: "Empresa XYZ", nomina: true }, "Te llegaron $45.000 de Empresa XYZ", "¿Es tu sueldo? Entra y regístralo con un toque."],
+    [{ tipo: "ingreso", nombre: "Laura Gómez", prestamo: { persona: "Laura Gómez", yaAnotado: false } }, "Laura Gómez te pagó $45.000", "¿Es de lo que te debe? Entra y se lo descontamos."],
+    [{ tipo: "ingreso", nombre: "Laura Gómez", prestamo: { persona: "Laura Gómez", yaAnotado: true } }, "Laura Gómez te pagó $45.000", "Ya tenías anotado ese pago. Entra y confírmalo para no contarlo dos veces."],
     [{ traspaso: { de: "Bancolombia", a: "Nequi" } }, "Pasaste $45.000 de Bancolombia a Nequi", "¿Es plata tuya? Confírmalo y no cuenta como gasto ni como ingreso."],
   ]
   for (const [cambio, title, body] of casos) {

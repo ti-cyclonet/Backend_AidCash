@@ -723,4 +723,12 @@ export const EN: Record<string, string> = {
   "¿Este correo es tuyo?": "Is this your email?",
   "Nos llegó una alerta de tu banco desde {0}. Entra y dinos si es tuyo.": "We got a bank alert from {0}. Open Kiri and tell us if it's yours.",
   "No nos ha llegado nada de ese correo": "We haven't received anything from that email",
+  "{0} te pagó {1}": "{0} paid you {1}",
+  "Ya tenías anotado ese pago. Entra y confírmalo para no contarlo dos veces.": "You had already recorded that payment. Open Kiri and confirm it so it isn't counted twice.",
+  "¿Es de lo que te debe? Entra y se lo descontamos.": "Is it from what they owe you? Open Kiri and we'll take it off.",
+  "{0} recibió tu pago de {1}": "{0} received your payment of {1}",
+  "Ahora le debes {0}.": "You now owe {0}.",
+  "Quedaste a paz y salvo.": "You're all settled.",
+  "Ese préstamo acaba de cambiar. Intenta otra vez.": "That loan just changed. Try again.",
+  "Recibido por transferencia": "Received by transfer",
 }
