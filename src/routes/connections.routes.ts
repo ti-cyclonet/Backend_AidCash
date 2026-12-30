@@ -303,7 +303,8 @@ router.get('/:id/shared', async (req: Request, res: Response): Promise<void> => 
     const contributionRows = pocketIds.length > 0
       ? await prisma.sharedDeposit.groupBy({
           by: ['sharedPocketId', 'userId'],
-          where: { sharedPocketId: { in: pocketIds } },
+          // Un retiro que nadie ha aprobado todavía no resta
+          where: { sharedPocketId: { in: pocketIds }, OR: [{ nota: null }, { NOT: { nota: { contains: 'RETIRO_PENDIENTE' } } }] },
           _sum: { monto: true },
         })
       : []

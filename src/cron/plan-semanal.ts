@@ -9,6 +9,7 @@
 import cron from 'node-cron'
 import { cerrarSemanasVencidas } from '../lib/plan-semanal.js'
 import { avisarFinDePrueba } from '../lib/prueba-basico.js'
+import { quitarPlanesTerminados } from '../lib/plan-obligacion.js'
 import { reintentarComprasTienda } from '../lib/compras-tienda.js'
 
 export function initPlanSemanalCron() {
@@ -20,11 +21,20 @@ export function initPlanSemanalCron() {
       console.error('[Cron] Error cerrando semanas del plan:', error)
     }
   }, { timezone: 'America/Bogota' })
-  // Prueba de KIRI PLUS: aviso 2 días antes de terminar y el día que termina
+  // Quien ya no tiene plan deja de verlo en Obligaciones
+  cron.schedule('45 8 * * *', async () => {
+    try {
+      const n = await quitarPlanesTerminados()
+      if (n) console.log(`[Cron] Planes terminados fuera de Obligaciones: ${n}`)
+    } catch (error) {
+      console.error('[Cron] Error quitando planes terminados:', error)
+    }
+  }, { timezone: 'America/Bogota' })
+  // Prueba gratis: aviso faltando 3, 2 y 1 día, y el día que termina
   cron.schedule('0 9 * * *', async () => {
     try {
       const n = await avisarFinDePrueba()
-      console.log(`[Cron] Prueba de PLUS: ${n} avisos`)
+      console.log(`[Cron] Prueba gratis: ${n} avisos`)
     } catch (error) {
       console.error('[Cron] Error avisando fin de prueba:', error)
     }

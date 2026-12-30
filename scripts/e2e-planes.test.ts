@@ -58,7 +58,7 @@ async function main() {
     ['/api/plan', 'plan'], ['/api/budget-categories', 'budget-categories'], ['/api/savings-pockets', 'savings-pockets'],
     ['/api/external-loans', 'external-loans'], ['/api/loans', 'loans'], ['/api/shared-pockets', 'shared-pockets'],
     ['/api/hogar', 'hogar'], ['/api/ai', 'ai'], ['/api/reports', 'reports'], ['/api/projections', 'projections'],
-    ['/api/usage-status', 'usage-status'], ['/api/gamification', 'gamification'],
+    ['/api/usage-status', 'usage-status'], ['/api/plan-semanal', 'plan-semanal'], ['/api/fixed-expenses', 'fixed-expenses'], ['/api/gamification', 'gamification'],
   ]
   const app = express()
   app.use(express.json({ limit: '2mb' }))
@@ -245,10 +245,22 @@ async function main() {
 
     await prisma.user.update({ where: { id: I.id }, data: { pruebaBasicoHasta: new Date(Date.now() - 1000) } })
     invalidarPlan(I.id)
-    check('Al vencerse los días, sin plan pago, Kiri queda bloqueado (vencido)', (await resolverPlan(I.id)).acceso === 'vencido')
-    const bloqueada = await call(I, 'POST', '/budget-categories', { nombre: 'Otra' })
-    check('…las rutas de la plata responden 402 PLAN_VENCIDO', bloqueada.status === 402 && bloqueada.code === 'PLAN_VENCIDO', bloqueada.status)
-    check('…y Mi plan sigue abierto', (await call(I, 'GET', '/plan')).status === 200)
+    check('Al vencerse los días, sin plan pago, queda en la versión limitada', (await resolverPlan(I.id)).acceso === 'limitado')
+    await prisma.budgetCategory.deleteMany({ where: { userId: I.id } })
+    await call(I, 'POST', '/budget-categories', { nombre: 'Una' }); await call(I, 'POST', '/budget-categories', { nombre: 'Dos' })
+    const tope = await call(I, 'POST', '/budget-categories', { nombre: 'Tres' })
+    check('…2 categorías sí; la tercera ofrece KIRI BÁSICO', tope.status === 403 && tope.codigo === 'LIMITE' && tope.mejora?.plan === 'KIRI BÁSICO', tope)
+    const semana = await call(I, 'GET', '/plan-semanal?obligaciones=0')
+    check('…el plan semanal pide un plan', semana.status === 403 && semana.codigo === 'FUNCION' && semana.mejora?.plan === 'KIRI BÁSICO', semana)
+    check('…registrar un gasto fijo sigue abierto', (await call(I, 'POST', '/fixed-expenses', { nombre: 'Luz', monto: 50000, fechaCorte: '5' })).status < 300)
+    // Bienvenida: sale hasta que la persona la cierra
+    await prisma.user.update({ where: { id: I.id }, data: { planTienda: 'PLUS', planTiendaHasta: new Date(Date.now() + 30 * 86_400_000), pendingWelcome: 'KIRI PLUS' } })
+    invalidarPlan(I.id)
+    const bienv = await call(I, 'GET', '/plan/welcome')
+    check('Bienvenida de PLUS: trae su plan, 300 monedas y una especie', bienv.pendingWelcome === 'KIRI PLUS' && bienv.tier === 'PLUS' && bienv.regalo?.monedas === 300 && !!bienv.regalo?.especie, bienv)
+    check('…si no la cerró vuelve a salir, sin abonar dos veces', (await call(I, 'GET', '/plan/welcome')).regalo?.monedas === 300 && (await prisma.coinLedger.count({ where: { userId: I.id, motivo: 'plan' } })) === 1)
+    await call(I, 'POST', '/plan/welcome/visto')
+    check('…al cerrarla no sale más', (await call(I, 'GET', '/plan/welcome')).pendingWelcome === null)
 
     const nuevo = await prisma.user.findUnique({ where: { id: F.id }, select: { pruebaPlusHasta: true } })
     check('Ya no hay prueba de PLUS al registrarse', nuevo?.pruebaPlusHasta === null)

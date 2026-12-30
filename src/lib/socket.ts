@@ -154,8 +154,9 @@ const PERSISTED_EVENTS = new Set<string>([
 ])
 
 /** Emite un evento a la sala privada de un usuario específico, y si es de los
- * que la campana de notificaciones debe recordar, lo guarda también. */
-export function emitToUser(userId: string, event: string, data: unknown): void {
+ * que la campana de notificaciones debe recordar, lo guarda también
+ * (`guardar: false` si solo sirve para refrescar la pantalla). */
+export function emitToUser(userId: string, event: string, data: unknown, { guardar = true } = {}): void {
   // Los textos (message, title, detalle…) van en el idioma de la cuenta
   idiomaDe(userId)
     .catch(() => 'es' as const)
@@ -166,7 +167,7 @@ export function emitToUser(userId: string, event: string, data: unknown): void {
       } catch {
         // Socket no inicializado en pruebas o SSR — silenciar
       }
-      if (PERSISTED_EVENTS.has(event)) {
+      if (guardar && PERSISTED_EVENTS.has(event)) {
         prisma.notification
           .create({ data: { userId, event, data: (datos ?? {}) as Prisma.InputJsonValue } })
           .catch((error) => console.error('[Notification] Error al guardar:', error))

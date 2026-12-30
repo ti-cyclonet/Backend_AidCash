@@ -11,6 +11,7 @@ import { getNextPeriodo, getMontoPorPeriodo, parseDiasPago } from '../lib/period
 import { buildInstallmentRevertOps, descuentoDeTarjeta } from '../lib/installments.js'
 import { fixedPeriodo, fixedProximos, payFixedExpenseServer, fixedPeriodosRevisables, calcularAtrasosFijo, cuotaDelFijo, PeriodoFijoInvalidoError } from '../lib/fixed-expense-payments.js'
 import { cargarPagosFijos, serializarFijo, serializarUnFijo } from '../lib/fixed-view.js'
+import { ORIGEN_PLAN } from '../lib/plan-obligacion.js'
 import { alEditar, leerCuotas, pagosDelUsuario, soltarCuota, type Calendario } from '../lib/cuota-periodo.js'
 import { inicioRevision } from '../lib/debt-calc.js'
 import { moverAportes } from '../lib/shared-obligations.js'
@@ -78,7 +79,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const fixedExpenses = await prisma.fixedExpense.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } })
 
     const pagos = await cargarPagosFijos(fixedExpenses)
-    res.json({ fixedExpenses: fixedExpenses.map(f => serializarFijo(f, pagos.get(f.id) ?? [])) })
+    // Un plan de Kiri que ya terminó solo se ve mientras tenga algo de este periodo o por pagar
+    res.json({ fixedExpenses: fixedExpenses.map(f => serializarFijo(f, pagos.get(f.id) ?? [])).filter(f => f.origen !== ORIGEN_PLAN || f.monto > 0 || f.montoPagadoEstePeriodo || f.montoAtrasado > 0) })
   } catch (error) {
     console.error('[GetFixed]', error)
     res.status(500).json({ error: 'Error al obtener gastos fijos' })

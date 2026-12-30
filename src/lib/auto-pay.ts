@@ -27,6 +27,7 @@
  */
 import { prisma } from '../config/database.js'
 import { diasDeCobro, seCobra } from './obligation-schedule.js'
+import { mesDeCobroAnual } from './period.js'
 import { pendientes } from './pendientes.js'
 import { payDebtServer } from './debt-payments.js'
 import { payFixedExpenseServer } from './fixed-expense-payments.js'
@@ -66,7 +67,7 @@ export async function runAutoPay(now: Date = new Date(), soloUsuarios?: string[]
   ])
 
   const vencenHoy = autoDebts.filter(d => seCobra(diasDeCobro(d.diasPago), now))
-  const fijosHoy = autoFixed.filter(f => seCobra(diasDeCobro(f.fechaCorte), now))
+  const fijosHoy = autoFixed.filter(f => seCobra(diasDeCobro(f.fechaCorte), now) && (mesDeCobroAnual(f.frecuencia, f.fechaCorte) ?? now.getMonth()) === now.getMonth())
   // Lo que falta de cada cuota: con un abono previo solo se cobra el resto
   const porPagar = await pendientes(vencenHoy, fijosHoy)
 

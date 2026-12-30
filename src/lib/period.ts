@@ -25,6 +25,12 @@ export function parseDiasPago(value: string | null | undefined): number[] {
   return raw.split(',').map(d => parseInt(d.trim(), 10)).filter(d => !isNaN(d) && d >= 1 && d <= 31)
 }
 
+/** Mes (0-11) en que se cobra una anual con fecha completa ("2027-01-01"); null si solo se sabe el día. */
+export function mesDeCobroAnual(frecuencia: string, dias: string | null | undefined): number | null {
+  const m = frecuencia === 'anual' ? /^\d{4}-(\d{2})-\d{2}$/.exec(dias ?? '') : null
+  return m ? Number(m[1]) - 1 : null
+}
+
 /** "2026-08" */
 export function getPeriodoMensual(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`

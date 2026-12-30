@@ -361,6 +361,20 @@ async function abonarBonoPlan(userId: string) {
   return { tier: plan!.tier, monedas, abonadas }
 }
 
+/**
+ * Lo que recibió al activar su plan, para la bienvenida: entrega el bono si aún
+ * no llegó y, si la tienda del jardín se adelantó, lo lee del libro de monedas.
+ */
+export async function regaloDeBienvenida(userId: string): Promise<{ monedas: number; especie: string | null; gnomo: boolean } | null> {
+  const { tier } = await abonarBonoPlan(userId)
+  const bono = await prisma.coinLedger.findFirst({
+    where: { userId, motivo: 'plan', refId: `bono:${tier}`, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } }, select: { delta: true },
+  })
+  if (!bono) return null
+  const especie = tier === 'PLUS' ? await prisma.userCosmetic.findFirst({ where: { userId, tipo: 'especie', origen: 'plan' }, orderBy: { createdAt: 'desc' }, select: { clave: true } }) : null
+  return { monedas: bono.delta, especie: especie?.clave ?? null, gnomo: tier === 'PRO' }
+}
+
 export async function regaloDelPlan(userId: string, tier: string) {
   if (tier === 'PRO') {
     await prisma.userCosmetic.createMany({ data: [{ userId, tipo: 'habitante', clave: 'gnomo', origen: 'plan' }], skipDuplicates: true })

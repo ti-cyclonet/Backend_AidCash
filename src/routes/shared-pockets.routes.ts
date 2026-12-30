@@ -158,12 +158,13 @@ router.post('/', validate(createSchema), requireFeature('sharedPockets'), checkL
     })
 
     // Notificar a los miembros
+    const creador = pocket.members.find(m => m.userId === userId)?.user.nombre
     for (const pid of uniquePartners) {
       emitToUser(pid, SOCKET_EVENTS.SHARED_DEPOSIT, {
         type: 'pocket_created',
         pocketId: pocket.id,
         nombre: pocket.nombre,
-        by: { id: userId },
+        by: { id: userId, nombre: creador },
       })
     }
 
@@ -267,9 +268,10 @@ router.post('/:id/deposit', validate(depositSchema), async (req: Request, res: R
     }
 
     // Push notification a todos
-    const { pushSavingsDeposit } = await import('../lib/push.js')
+    const { pushSavingsDeposit, pushSavingsWithdrawal } = await import('../lib/push.js')
+    const avisarCelular = tipo === 'retiro' ? pushSavingsWithdrawal : pushSavingsDeposit
     for (const m of allMembers) {
-      await pushSavingsDeposit(m.user.id, pocketInfo?.nombre ?? 'ahorro', depositor?.nombre ?? 'Alguien')
+      await avisarCelular(m.user.id, pocketInfo?.nombre ?? 'ahorro', depositor?.nombre ?? 'Alguien')
     }
 
     // Monedas del árbol por ahorrar (+15, tope diario); "ya lo tenía ahorrado" no cuenta como ahorro nuevo
@@ -347,12 +349,17 @@ router.post('/:id/deposit/:depositId/approve', async (req: Request, res: Respons
       })
     }
 
-    const updated = await prisma.sharedPocket.findUnique({ where: { id: pocketId } })
+    const [updated, quien] = await Promise.all([
+      prisma.sharedPocket.findUnique({ where: { id: pocketId } }),
+      prisma.user.findUnique({ where: { id: userId }, select: { nombre: true } }),
+    ])
 
     // Notificar al solicitante
     emitToUser(deposit.userId, SOCKET_EVENTS.SHARED_DEPOSIT, {
       type: 'approved',
       pocketId,
+      pocketName: updated?.nombre,
+      by: { id: userId, nombre: quien?.nombre },
       depositId,
       monto: montoAbsoluto,
       isRetiro,
@@ -393,10 +400,16 @@ router.post('/:id/deposit/:depositId/reject', async (req: Request, res: Response
 
     // Eliminar el depósito (rechazado)
     await prisma.sharedDeposit.delete({ where: { id: depositId } })
+    const [pocket, quien] = await Promise.all([
+      prisma.sharedPocket.findUnique({ where: { id: pocketId }, select: { nombre: true } }),
+      prisma.user.findUnique({ where: { id: userId }, select: { nombre: true } }),
+    ])
 
     emitToUser(deposit.userId, SOCKET_EVENTS.SHARED_DEPOSIT, {
       type: 'rejected',
       pocketId,
+      pocketName: pocket?.nombre,
+      by: { id: userId, nombre: quien?.nombre },
       depositId,
       rejectedBy: userId,
     })
@@ -440,7 +453,7 @@ router.patch('/:id', validate(updateSchema), async (req: Request, res: Response)
     const fmt = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`
     const antes = Number(pocket.meta)
     for (const m of pocket.members.filter(x => x.userId !== userId)) {
-      emitToUser(m.userId, SOCKET_EVENTS.SHARED_DEPOSIT, { type: 'updated', pocketId })
+      emitToUser(m.userId, SOCKET_EVENTS.SHARED_DEPOSIT, { type: 'updated', pocketId }, { guardar: false }) // solo refresca: el aviso va abajo
       avisar(m.userId, {
         title: `${quien} cambió el ahorro "${updated.nombre}"`,
         body: meta !== undefined && meta !== antes ? `La meta pasó de ${fmt(antes)} a ${fmt(meta)}.` : 'Ahora se llama así.',

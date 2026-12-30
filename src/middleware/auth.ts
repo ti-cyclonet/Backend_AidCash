@@ -2,7 +2,6 @@ import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
 import { prisma } from '../config/database.js'
-import { exigirAcceso } from './acceso-plan.js'
 
 export interface AuthPayload {
   userId: string
@@ -91,8 +90,6 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       correo: kiriPayload.correo || kiriPayload.email,
       source: 'kiri',
     }
-    // Prueba vencida sin plan: solo Mi plan y Perfil (middleware/acceso-plan.ts)
-    if (!(await exigirAcceso(req, res, userId))) return
     next()
     return
   }
@@ -122,7 +119,6 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       rol: payload.rol,
       source: 'authoriza',
     }
-    if (!(await exigirAcceso(req, res, req.user.userId))) return
     next()
     return
   } catch (error) {

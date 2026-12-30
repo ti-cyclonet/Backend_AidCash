@@ -659,6 +659,37 @@ router.post('/reject', validate(respondLoanSchema), async (req: Request, res: Re
   }
 })
 
+// ─── POST /loans/:id/recordar — quien prestó le recuerda el pago (1 vez al día) ─
+
+router.post('/:id/recordar', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId
+    const loan = await prisma.loan.findFirst({
+      where: { id: String(req.params.id), lenderId: userId, status: 'ACTIVE' },
+      include: { lender: { select: { nombre: true } } },
+    })
+    if (!loan) { res.status(404).json({ error: 'Préstamo activo no encontrado' }); return }
+    const tipo = `recordar-prestamo-${loan.id}`
+    const reciente = await prisma.notification.findFirst({
+      where: { userId: loan.borrowerId, event: SOCKET_EVENTS.AVISO, createdAt: { gte: new Date(Date.now() - 20 * 3600_000) }, data: { path: ['tipo'], equals: tipo } },
+      select: { id: true },
+    })
+    if (reciente) { res.status(429).json({ error: 'Ya le recordaste hoy. Puedes volver a hacerlo mañana.' }); return }
+    const falta = `$${Math.round(Number(loan.remainingAmount)).toLocaleString('es-CO')}`
+    await avisar(loan.borrowerId, {
+      title: `${loan.lender.nombre.split(' ')[0]} te recuerda un préstamo`,
+      body: loan.descripcion ? `"${loan.descripcion}": faltan ${falta}.` : `Faltan ${falta}.`,
+      url: `/social?tab=loans&id=${loan.id}`,
+      tag: tipo,
+      tipo,
+    })
+    res.json({ message: 'Recordatorio enviado' })
+  } catch (error) {
+    console.error('[LoanRecordar]', error)
+    res.status(500).json({ error: 'Error al enviar el recordatorio' })
+  }
+})
+
 // ─── POST /loans/cancel — Borrower cancela su propia solicitud pendiente ──────
 
 router.post('/cancel', validate(respondLoanSchema), async (req: Request, res: Response): Promise<void> => {

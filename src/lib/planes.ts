@@ -6,8 +6,9 @@
  * plan pago y económico. En el código su clave sigue siendo 'FREE' (es el
  * nivel de funciones de entrada; renombrarla tocaría cada límite). Toda cuenta
  * prueba el Básico 30 días (quien llega invitada además recibe el árbol
- * Cerezo, lib/referidos.ts); al terminar, sin un plan
- * pago la app queda bloqueada salvo Mi plan y Perfil (ver `acceso`).
+ * Cerezo, lib/referidos.ts); al terminar, sin un plan pago, sigue usando
+ * Kiri en la VERSIÓN LIMITADA (2026-12-30, ver VERSION_LIMITADA y `acceso`).
+ * No es un plan ni se ofrece: es lo que queda si no elige ninguno.
  * ═══════════════════════════════════════════════════════════════════════════════
  *
  * La fuente de verdad de lo que incluye cada paquete es Authoriza
@@ -42,6 +43,8 @@ export const MATRIZ: Record<string, VarDef> = {
   extraIncomes: { displayName: 'Ingresos extras', tipo: 'feature', valores: { FREE: 1, PLUS: 1, PRO: 1 } },
   gamification: { displayName: 'Árbol Kiri, misiones y racha', tipo: 'feature', valores: { FREE: 1, PLUS: 1, PRO: 1 } },
   basicReports: { displayName: 'Balance e historial', tipo: 'feature', valores: { FREE: 1, PLUS: 1, PRO: 1 } },
+  // Cuánto puede gastar cada semana hasta su próximo cobro (solo falta en la versión limitada)
+  weeklyPlan: { displayName: 'Plan de gasto por semanas', tipo: 'feature', valores: { FREE: 1, PLUS: 1, PRO: 1 } },
   aiCoach: { displayName: 'Kiri Coach con IA', tipo: 'feature', valores: { FREE: 1, PLUS: 1, PRO: 1 } },
   socialConnections: { displayName: 'Conexiones sociales', tipo: 'feature', valores: { FREE: 1, PLUS: 1, PRO: 1 } },
   advancedReports: { displayName: 'Reportes en PDF', tipo: 'feature', valores: { FREE: 0, PLUS: 1, PRO: 1 } },
@@ -99,10 +102,24 @@ export const PRECIO_PRIMER_MES: Record<Tier, number> = { FREE: 3900, PLUS: 10400
  * - 'pago': tiene un plan pago (contrato facturable, PLUS/PRO dado por CycloNet,
  *   compra en la tienda, días ganados de PLUS/PRO) o es cuenta de QA.
  * - 'prueba': está en sus días gratis del Básico.
- * - 'vencido': terminó su prueba y no tiene plan → solo Mi plan y Perfil.
+ * - 'limitado': terminó su prueba y no tiene plan → versión limitada: registra
+ *   todo a mano y ve lo que ya tenía, sin IA ni plan semanal y con topes bajos.
  * - 'libre': Authoriza no respondió y no se sabe: no se bloquea a nadie.
  */
-export type Acceso = 'pago' | 'prueba' | 'vencido' | 'libre'
+export type Acceso = 'pago' | 'prueba' | 'limitado' | 'libre'
+
+/**
+ * Topes de la versión limitada; lo que no está aquí queda como en el Básico
+ * (deudas, gastos fijos y gastos sin límite, árbol, misiones, racha). Solo
+ * frenan al CREAR: lo que ya tenía de más lo sigue viendo y usando. Los usos de
+ * IA ganados invitando amigos se respetan (se suman al tope de 0).
+ */
+export const VERSION_LIMITADA: Record<string, number> = {
+  aiCoach: 0, weeklyPlan: 0,
+  nCategorias: 2, nBolsillos: 1, nMeDeben: 0, nIngresosExtra: 1, nConexiones: 2,
+  mesesHistorial: 1, iaMensajesMes: 0, iaDictadosMes: 0, iaEscaneosMes: 0,
+}
+export const NOMBRE_LIMITADA = 'Versión limitada'
 const ORDEN: Tier[] = ['FREE', 'PLUS', 'PRO']
 
 /** 'prueba' = plan prestado por el programa de invitados (prueba del invitado o meses ganados; no hay prueba al registrarse solo ni PLUS por la pareja) */
@@ -150,9 +167,12 @@ export function valorEnPlan(tier: Tier, variable: string): number {
 }
 
 /** El siguiente plan que mejora esta variable, para el mensaje "Con PLUS tienes 20". */
-export function mejoraPara(variable: string, actual: Tier): { plan: string; tier: Tier; maxValue: number } | null {
+export function mejoraPara(variable: string, plan: { tier: Tier; acceso?: Acceso }): { plan: string; tier: Tier; maxValue: number } | null {
   const v = MATRIZ[variable]
   if (!v) return null
+  const actual = plan.tier
+  // Desde la versión limitada, el Básico ya puede ser la mejora
+  if (plan.acceso === 'limitado' && v.valores.FREE > (VERSION_LIMITADA[variable] ?? v.valores.FREE)) return { plan: NOMBRE_PLAN.FREE, tier: 'FREE', maxValue: v.valores.FREE }
   for (const t of ORDEN.slice(ORDEN.indexOf(actual) + 1)) {
     if (v.valores[t] > v.valores[actual]) return { plan: NOMBRE_PLAN[t], tier: t, maxValue: v.valores[t] }
   }
@@ -227,7 +247,7 @@ async function planPropio(user: { id: string; correo: string; pruebaPlusHasta: D
     planName: data?.packageName && paga ? data.packageName : NOMBRE_PLAN.FREE,
     fuente: !ok ? 'sin_conexion' : data ? 'contrato' : 'gratis',
     contractId: data?.contractId, isBillable: data?.isBillable ?? false,
-    acceso: !ok ? 'libre' : paga ? 'pago' : 'vencido',
+    acceso: !ok ? 'libre' : paga ? 'pago' : 'limitado',
   }
 }
 
@@ -246,7 +266,7 @@ export async function resolverPlan(userId: string): Promise<PlanResuelto> {
   if (c && c.expira > Date.now()) return c.plan
 
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, correo: true, isActive: true, pruebaPlusHasta: true, pruebaProHasta: true, pruebaBasicoHasta: true, planTienda: true, planTiendaHasta: true } })
-  if (!user) return { tier: 'FREE', planName: NOMBRE_PLAN.FREE, fuente: 'gratis', ...planDeMatriz('FREE'), acceso: 'vencido' }
+  if (!user) return { tier: 'FREE', planName: NOMBRE_PLAN.FREE, fuente: 'gratis', ...planDeMatriz('FREE'), acceso: 'limitado' }
 
   let plan = await planPropio(user)
 
@@ -287,7 +307,7 @@ export async function resolverPlan(userId: string): Promise<PlanResuelto> {
   // Sin plan pago: la prueba del Básico. La primera vez que se resuelve el plan
   // de una cuenta activa (nueva, o que ya existía antes de la actualización)
   // empieza su prueba de 30 días.
-  if (plan.acceso === 'vencido' || plan.acceso === 'libre') {
+  if (plan.acceso === 'limitado' || plan.acceso === 'libre') {
     let hasta = user.pruebaBasicoHasta
     if (!hasta && user.isActive) hasta = await empezarPruebaBasico(user)
     if (hasta) {
@@ -296,8 +316,20 @@ export async function resolverPlan(userId: string): Promise<PlanResuelto> {
     }
   } else if (user.pruebaBasicoHasta) plan = { ...plan, pruebaBasicoHasta: user.pruebaBasicoHasta.toISOString() }
 
+  if (plan.acceso === 'limitado') plan = recortar(plan)
+
   cachePlan.set(userId, { plan, expira: Date.now() + 60 * 1000 })
   return plan
+}
+
+/** Baja el plan a los topes de la versión limitada. */
+function recortar(plan: PlanResuelto): PlanResuelto {
+  const features = { ...plan.features }, limites = { ...plan.limites }
+  for (const [k, tope] of Object.entries(VERSION_LIMITADA)) {
+    if (MATRIZ[k]?.tipo === 'feature') features[k] = false
+    else limites[k] = { displayName: limites[k]?.displayName ?? MATRIZ[k]?.displayName ?? k, maxValue: Math.min(limites[k]?.maxValue ?? tope, tope) }
+  }
+  return { ...plan, planName: NOMBRE_LIMITADA, features, limites }
 }
 
 /**

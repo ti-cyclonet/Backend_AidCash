@@ -3,13 +3,12 @@
  * Kiri Finance — Prueba gratis de KIRI BÁSICO (2026-12-10)
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * Ya no hay plan gratis. Toda cuenta prueba el Básico 30 días (45 si llegó con
- * el enlace de un amigo); las cuentas que ya existían empiezan sus 30 días la
+ * No hay plan gratis. Toda cuenta prueba el Básico 30 días; las cuentas que ya existían empiezan sus 30 días la
  * primera vez que entran tras la actualización. La prueba la empieza
  * lib/planes.ts (resolverPlan), una sola vez por persona.
  *
- * Al terminar, sin plan pago, la app queda bloqueada salvo Mi plan y Perfil
- * (middleware/acceso-plan.ts). Avisos por campana y celular: faltando 3, 2 y
+ * Al terminar, la app muestra los planes; quien no elige ninguno sigue en la
+ * versión limitada (lib/planes.ts → VERSION_LIMITADA). Avisos por campana y celular: faltando 3, 2 y
  * 1 día, y el día que termina (cron 9:00). La app además muestra la ventana.
  * Reemplaza la prueba de KIRI PLUS de 14 días (antes lib/prueba-plus.ts).
  */
@@ -40,8 +39,8 @@ export async function avisarFinDePrueba(now: Date = new Date(), soloUsuarios?: s
     const precio = await precioPrimerMesDisponible(u.id)
     const oferta = precio ? ` Tu primer mes de KIRI BÁSICO vale ${pesos(precio.FREE)}.` : ''
     const aviso = quedan <= 0
-      ? { title: 'Terminó tu prueba gratis de Kiri', body: `Elige tu plan para seguir usando Kiri: todo lo que registraste sigue aquí.${oferta}` }
-      : { title: quedan === 1 ? 'Queda 1 día de tu prueba gratis' : `Quedan ${quedan} días de tu prueba gratis`, body: `Elige tu plan para no perder el ritmo.${oferta}` }
+      ? { title: 'Terminó tu prueba gratis de Kiri', body: `Elige tu plan para seguir con Kiri Coach y tu plan de cada semana. Si no, sigues en la versión limitada, con todo lo que registraste.${oferta}` }
+      : { title: quedan === 1 ? 'Queda 1 día de tu prueba gratis' : `Quedan ${quedan} días de tu prueba gratis`, body: `Elige tu plan para no perder a Kiri Coach ni tu plan de cada semana.${oferta}` }
     await avisar(u.id, { ...aviso, url: '/mi-plan#planes', tag: 'prueba', tipo: 'prueba' }).catch(() => {})
     n++
   }

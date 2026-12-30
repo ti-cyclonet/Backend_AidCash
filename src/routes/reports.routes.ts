@@ -88,7 +88,7 @@ router.get('/balance', async (req: Request, res: Response): Promise<void> => {
     let historialLimitado: { meses: number; desde: string; plan: string; mejora: ReturnType<typeof mejoraPara> } | null = null
     if (inicioPermitido && from < inicioPermitido) {
       from = inicioPermitido
-      historialLimitado = { meses: mesesHistorial, desde: inicioPermitido.toISOString(), plan: plan.planName, mejora: mejoraPara('mesesHistorial', plan.tier) }
+      historialLimitado = { meses: mesesHistorial, desde: inicioPermitido.toISOString(), plan: plan.planName, mejora: mejoraPara('mesesHistorial', plan) }
     }
 
     const [

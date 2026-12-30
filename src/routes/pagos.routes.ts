@@ -2,7 +2,8 @@ import { Router, Request, Response } from 'express'
 import { timingSafeEqual } from 'crypto'
 import { prisma } from '../config/database.js'
 import { acreditarPaquete, paqueteDeProducto, revertirPaquete } from '../lib/economia.js'
-import { olvidarPlan } from '../lib/planes.js'
+import { NOMBRE_PLAN, olvidarPlan, precioPrimerMesDisponible } from '../lib/planes.js'
+import { anotarPlan, preciosDelPlan, terminarPlan } from '../lib/plan-obligacion.js'
 import { premiarReferidoPorPago } from '../lib/invitaciones.js'
 import { registrarCompraTienda, type EventoRC } from '../lib/compras-tienda.js'
 
@@ -45,7 +46,7 @@ router.post('/revenuecat', async (req: Request, res: Response): Promise<void> =>
   try {
     // El usuario puede venir como app_user_id o en los alias (si cambió de identidad en el SDK)
     const ids = [ev.app_user_id, ...(ev.aliases ?? [])].filter((x): x is string => !!x)
-    const user = await prisma.user.findFirst({ where: { id: { in: ids } }, select: { id: true, planTienda: true } })
+    const user = await prisma.user.findFirst({ where: { id: { in: ids } }, select: { id: true, planTienda: true, planTiendaHasta: true } })
     if (!user) { console.warn(`[Pagos] evento ${ev.type} de un usuario que no existe (${ev.app_user_id})`); res.json({ ok: true, ignorado: 'usuario' }); return }
     const userId = user.id
 
@@ -69,12 +70,24 @@ router.post('/revenuecat', async (req: Request, res: Response): Promise<void> =>
     if (tier) {
       const hasta = ev.expiration_at_ms ? new Date(ev.expiration_at_ms) : new Date(Date.now() + 31 * 86400000)
       if (['INITIAL_PURCHASE', 'RENEWAL', 'UNCANCELLATION', 'PRODUCT_CHANGE', 'SUBSCRIPTION_EXTENDED', 'TEMPORARY_ENTITLEMENT_GRANT', 'REFUND_REVERSED'].includes(ev.type)) {
-        await prisma.user.update({ where: { id: userId }, data: { planTienda: tier, planTiendaHasta: hasta } })
+        // Bienvenida: al suscribirse o al subir de plan (no al renovar ni al bajar)
+        const RANGO = { BASICO: 0, PLUS: 1, PRO: 2 }
+        const antes = user.planTienda && user.planTiendaHasta && user.planTiendaHasta > new Date() ? RANGO[user.planTienda as keyof typeof RANGO] ?? -1 : -1
+        const estrena = (ev.type === 'INITIAL_PURCHASE' || ev.type === 'PRODUCT_CHANGE') && RANGO[tier] > antes
+        await prisma.user.update({ where: { id: userId }, data: { planTienda: tier, planTiendaHasta: hasta, ...(estrena ? { pendingWelcome: NOMBRE_PLAN[tier === 'BASICO' ? 'FREE' : tier] } : {}) } })
+        // A Obligaciones: el mes que la tienda acaba de cobrar queda pagado; el próximo se paga el día en que renueva
+        if (ev.type === 'INITIAL_PURCHASE' || ev.type === 'PRODUCT_CHANGE' || ev.type === 'RENEWAL') {
+          const t = tier === 'BASICO' ? 'FREE' : tier
+          const promo = ev.type === 'INITIAL_PURCHASE' ? await precioPrimerMesDisponible(userId) : null
+          await anotarPlan(userId, { tier: t, anual: false, monto: (await preciosDelPlan(t)).mes, fecha: ev.type === 'RENEWAL' && ev.purchased_at_ms ? new Date(ev.purchased_at_ms) : new Date(), pagado: true, diaSiguiente: hasta.getDate(), ...(promo ? { esteCobro: promo[t] } : {}) })
+            .catch(e => console.error('[Pagos] No se pudo anotar en Obligaciones:', e))
+        }
         // Primer pago: ya no tiene precio de bienvenida y cuenta como amigo suscrito de quien lo invitó
         if (ev.type === 'INITIAL_PURCHASE') await premiarReferidoPorPago(userId).catch(() => null)
       } else if (ev.type === 'EXPIRATION' || (ev.type === 'CANCELLATION' && ev.cancel_reason === 'CUSTOMER_SUPPORT')) {
         // Cancelar sin reembolso deja el plan hasta que venza (llega luego como EXPIRATION)
         if (!user.planTienda || user.planTienda === tier) await prisma.user.update({ where: { id: userId }, data: { planTiendaHasta: new Date() } })
+        if (!user.planTienda || user.planTienda === tier) await terminarPlan(userId).catch(e => console.error('[Pagos] No se pudo quitar de Obligaciones:', e))
       }
       olvidarPlan(userId)
       console.info(`[Pagos] ${ev.type} ${producto} (${tier}) para ${userId}`)

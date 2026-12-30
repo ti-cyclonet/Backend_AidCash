@@ -345,8 +345,15 @@ con sus días de pago; se cambia en Perfil).
 ## PLANES KIRI (precios en COP)
 - YA NO HAY PLAN GRATIS (desde diciembre de 2026). Toda cuenta prueba KIRI BÁSICO 30 días gratis, sin
  tarjeta (las cuentas que ya existían empiezan sus 30 días al entrar tras la actualización). Faltando
- 3, 2 y 1 día Kiri lo avisa. Al terminar, sin un plan pago, Kiri queda bloqueado salvo Mi plan y
- Perfil hasta que elija un plan; NADA de lo registrado se borra: al suscribirse vuelve todo.
+ 3, 2 y 1 día Kiri lo avisa. Al terminar, Kiri le muestra los planes; si no elige ninguno, sigue en
+ la VERSIÓN LIMITADA (no es un plan, es lo que queda sin plan): registra a mano gastos, ingresos,
+ deudas y gastos fijos sin límite y conserva su árbol y su racha, pero SIN Kiri Coach, dictado ni
+ escáner (salvo los usos ganados invitando amigos), SIN plan semanal, con 2 categorías, 1 bolsillo,
+ 1 ingreso extra, 2 conexiones, sin "me deben" nuevos e historial solo del mes. NADA se borra: lo que
+ ya tenía de más lo sigue viendo y usando, solo no puede crear otros hasta elegir un plan.
+- Al suscribirse, su plan queda solo en Obligaciones → Gastos fijos como "Kiri Finance KIRI …", con el día y el valor del próximo
+ pago. Por la web se paga el 1 del mes siguiente y la primera factura cobra solo los días que quedan del mes; por la tienda ya
+ queda pagado ese mes. Al confirmarse el pago se marca pagado; no descuenta la billetera por su cuenta. Al terminar el plan, sale.
 - Precio de bienvenida: la PRIMERA vez que alguien se suscribe, pagando mensual, su primer mes vale
  $3.900 en KIRI BÁSICO, $10.400 en KIRI PLUS o $22.400 en KIRI PRO; después, el precio normal.
 - KIRI BÁSICO ($6.900/mes o $69.000/año): registrar gastos, ingresos y pagos sin límite; deudas y

@@ -158,6 +158,15 @@ export function pushSavingsDeposit(userId: string, pocketName: string, fromName:
   })
 }
 
+export function pushSavingsWithdrawal(userId: string, pocketName: string, fromName: string) {
+  return sendPushToUser(userId, {
+    title: 'Retiro por aprobar',
+    body: `${fromName} pidió retirar de "${pocketName}".`,
+    tag: 'savings-withdrawal',
+    url: '/social',
+  })
+}
+
 export function pushGardenWatered(userId: string, fromName: string) {
   return sendPushToUser(userId, {
     title: `${fromName} regó tu árbol`,

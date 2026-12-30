@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express'
 import { authMiddleware } from '../middleware/auth.js'
+import { requireFeature } from '../middleware/limit-enforcement.js'
+import { resolverPlan } from '../lib/planes.js'
 import { planSemanal, estadoPlanParaArbol, semanasEnRango } from '../lib/plan-semanal.js'
 
 const router = Router()
@@ -10,7 +12,7 @@ router.use(authMiddleware)
  * cobro (ver lib/plan-semanal.ts). `obligaciones` es lo pendiente del periodo
  * que ya muestra Billetera; de paso cierra las semanas terminadas.
  */
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+router.get('/', requireFeature('weeklyPlan'), async (req: Request, res: Response): Promise<void> => {
   try {
     const obligaciones = Number(req.query.obligaciones ?? 0)
     const plan = await planSemanal(req.user!.userId, Number.isFinite(obligaciones) ? obligaciones : 0)
@@ -46,6 +48,9 @@ router.get('/semanas', async (req: Request, res: Response): Promise<void> => {
 /** GET /plan-semanal/arbol — ritmo de la semana y última semana cerrada, para el Jardín */
 router.get('/arbol', async (req: Request, res: Response): Promise<void> => {
   try {
+    // Sin plan semanal (versión limitada) no hay semana que lograr: el árbol no se queda con las hojas secas de la última
+    const plan = await resolverPlan(req.user!.userId).catch(() => null)
+    if (plan && !plan.features.weeklyPlan) { res.json({ ritmo: null, ultima: null, racha: 0 }); return }
     res.json(await estadoPlanParaArbol(req.user!.userId))
   } catch (error) {
     console.error('[PlanSemanal/arbol]', error)
