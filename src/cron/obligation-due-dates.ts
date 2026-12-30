@@ -21,6 +21,7 @@ import { debtPeriodo, esLineaCredito } from '../lib/debt-calc.js'
 import { fixedPeriodo } from '../lib/fixed-expense-payments.js'
 import { pushObligationDue, pushObligationOverdue } from '../lib/push.js'
 import { diasDeCobro, diasParaCobro, seCobra } from '../lib/obligation-schedule.js'
+import { mesDeCobroAnual } from '../lib/period.js'
 import { pendientes } from '../lib/pendientes.js'
 
 /** `soloUsuarios` limita la corrida (pruebas). Devuelve los avisos enviados. */
@@ -36,8 +37,8 @@ export async function avisarVencimientos(now: Date = new Date(), soloUsuarios?: 
   const porPagar = await pendientes(debts, fixedExpenses)
 
   const items = [
-    ...debts.map(d => ({ id: d.id, userId: d.userId, nombre: d.nombre, dias: diasDeCobro(d.diasPago), periodoDe: (x: Date) => debtPeriodo(d, x), linea: esLineaCredito(d.tipoDeuda) })),
-    ...fixedExpenses.map(f => ({ id: f.id, userId: f.userId, nombre: f.nombre, dias: diasDeCobro(f.fechaCorte), periodoDe: (x: Date) => fixedPeriodo(f, x), linea: false })),
+    ...debts.map(d => ({ id: d.id, userId: d.userId, nombre: d.nombre, dias: diasDeCobro(d.diasPago), periodoDe: (x: Date) => debtPeriodo(d, x), linea: esLineaCredito(d.tipoDeuda), mes: null as number | null })),
+    ...fixedExpenses.map(f => ({ id: f.id, userId: f.userId, nombre: f.nombre, dias: diasDeCobro(f.fechaCorte), periodoDe: (x: Date) => fixedPeriodo(f, x), linea: false, mes: mesDeCobroAnual(f.frecuencia, f.fechaCorte) })),
   ]
 
   for (const o of items) {
@@ -45,7 +46,7 @@ export async function avisarVencimientos(now: Date = new Date(), soloUsuarios?: 
     if (!p || o.dias.length === 0) continue
     // Venció ayer: si con el día cambió el periodo (se cobra el último del mes), lo que
     // quedó debiendo está en los atrasos, no en la cuota nueva
-    const cobroAyer = seCobra(o.dias, ayer), periodoAyer = o.periodoDe(ayer)
+    const cobroAyer = seCobra(o.dias, ayer) && (o.mes ?? ayer.getMonth()) === ayer.getMonth(), periodoAyer = o.periodoDe(ayer)
     const debeAyer = p.periodo === periodoAyer ? p.falta > 0
       // Las tarjetas no guardan atrasos: si ese mes no tuvo ningún pago, se venció
       : o.linea ? cobroAyer && p.falta > 0 && await prisma.debtPayment.count({ where: { debtId: o.id, periodo: periodoAyer } }) === 0
@@ -59,6 +60,7 @@ export async function avisarVencimientos(now: Date = new Date(), soloUsuarios?: 
     if (faltan > 2) continue
     // La cuota que se cobra pasado mañana puede ser ya la del próximo periodo
     const cobro = new Date(now.getFullYear(), now.getMonth(), now.getDate() + faltan)
+    if (o.mes !== null && o.mes !== cobro.getMonth()) continue // una anual avisa solo en su mes
     if ((o.periodoDe(cobro) === p.periodo ? p.falta : p.faltaSiguiente) > 0) {
       await pushObligationDue(o.userId, o.nombre, faltan)
       avisos.push({ nombre: o.nombre, aviso: faltan })

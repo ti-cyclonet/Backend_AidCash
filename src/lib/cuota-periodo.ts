@@ -14,7 +14,7 @@
  *     cuota o las fechas nuevas aplican desde el primer periodo sin pagar.
  *     Para eso la obligación recuerda la cuota de esos periodos (cuotasPorPeriodo).
  */
-import { parseDiasPago, periodoSiguienteDe, periodosAnteriores } from './period.js'
+import { mesDeCobroAnual, parseDiasPago, periodoSiguienteDe, periodosAnteriores } from './period.js'
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 const CENTAVO = 0.009
@@ -128,7 +128,8 @@ export function fechaDeCobro(c: Calendario, periodo: string): Date {
     const enero4 = new Date(Number(semana[1]), 0, 4)
     return new Date(enero4.getFullYear(), 0, 4 - ((enero4.getDay() || 7) - 1) + (Number(semana[2]) - 1) * 7)
   }
-  return enElMes(Number(periodo), 11, Math.min(31, ...parseDiasPago(c.dias)))
+  // Anual: en el mes de su fecha si la tiene ("2027-01-01"); si solo se sabe el día, al cierre del año
+  return enElMes(Number(periodo), mesDeCobroAnual(c.frecuencia, c.dias) ?? 11, Math.min(31, ...parseDiasPago(c.dias)))
 }
 
 /** ¿Los periodos se siguen llamando igual? (mover el día de una mensual no los cambia) */

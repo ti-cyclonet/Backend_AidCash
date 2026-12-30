@@ -90,11 +90,11 @@ async function main() {
     check('…el código del error no se traduce', ultima.error === 'LIMIT_REACHED' && ultima.codigo === 'LIMITE')
 
     // Avisos y campana en el idioma de la cuenta
-    emitToUser(A.id, 'kiri:aviso', { message: '🎉 ¡Deuda liquidada!', detalle: '¡Felicidades! Terminaste de pagar "Moto".', route: '/obligaciones' })
+    emitToUser(A.id, 'kiri:aviso', { message: '¡Deuda liquidada!', detalle: '¡Felicidades! Terminaste de pagar "Moto".', route: '/obligaciones' })
     await new Promise(r => setTimeout(r, 500))
     const n = await prisma.notification.findFirst({ where: { userId: A.id, event: 'kiri:aviso' }, orderBy: { createdAt: 'desc' } })
     const d = n?.data as Record<string, string> | undefined
-    check('La notificación queda en inglés para quien usa la app en inglés', d?.message === '🎉 Debt paid off!' && d?.detalle === 'Congratulations! You finished paying "Moto".', d)
+    check('La notificación queda en inglés para quien usa la app en inglés', d?.message === 'Debt paid off!' && d?.detalle === 'Congratulations! You finished paying "Moto".', d)
     check('…sin tocar la ruta', d?.route === '/obligaciones')
     const B = await crear('Beto')
     emitToUser(B.id, 'kiri:aviso', { message: '🎉 ¡Deuda liquidada!', route: '/obligaciones' })

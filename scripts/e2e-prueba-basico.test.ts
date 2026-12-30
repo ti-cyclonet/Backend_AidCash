@@ -26,9 +26,9 @@ const DIA = 86400000
   process.env.AUTHORIZA_API_URL = `http://127.0.0.1:${(stub.address() as { port: number }).port}`
   const { prisma } = await import('../src/config/database.js')
   const pb = await import('../src/lib/prueba-basico.js')
-  const { resolverPlan, invalidarPlan, alargarPruebaBasico, PRUEBA_BASICO_DIAS, precioPrimerMesDisponible, pctPrimerMes } = await import('../src/lib/planes.js')
+  const { MATRIZ, mejoraPara, resolverPlan, invalidarPlan, alargarPruebaBasico, PRUEBA_BASICO_DIAS, precioPrimerMesDisponible, pctPrimerMes } = await import('../src/lib/planes.js')
   const { darPruebaInvitado, ARBOL_INVITADO, PRUEBA_INVITADO_DIAS } = await import('../src/lib/referidos.js')
-  const { rutaPermitidaSinPlan, exigirAcceso } = await import('../src/middleware/acceso-plan.js')
+  const { VERSION_LIMITADA } = await import('../src/lib/planes.js')
   const stamp = Date.now()
   const crear = (sufijo: string, extra: Record<string, unknown> = {}) => prisma.user.create({ data: { nombre: 'Prueba ' + sufijo, correo: `basico-${sufijo}-${stamp}@local.test`, username: `pb${sufijo}${stamp}`, passwordHash: 'x', onboardingDone: true, isActive: true, ...extra } })
   const nuevo = await crear('nuevo')
@@ -75,24 +75,17 @@ const DIA = 86400000
     invalidarPlan(nuevo.id)
     check('Aviso de fin de prueba', (await pb.avisarFinDePrueba(new Date(), [nuevo.id])) === 1)
     const fin = await resolverPlan(nuevo.id)
-    check('Al terminar sin plan pago: vencido', fin.acceso === 'vencido', { acceso: fin.acceso, fuente: fin.fuente })
-
-    // Bloqueo: qué rutas siguen abiertas
-    check('Abiertas: Mi plan, perfil, avisos, eliminar cuenta', ['/api/plan', '/api/plan/available', '/api/users/profile', '/api/notifications', '/api/auth/me', '/api/users/me'].every(rutaPermitidaSinPlan))
-    check('Bloqueadas: gastos, billetera, jardín, coach', !['/api/expenses', '/api/users/wallet', '/api/jardin/estado', '/api/coach/chat', '/api/users/dashboard-summary'].some(rutaPermitidaSinPlan))
-    {
-      let codigo = 0, cuerpo: { code?: string } = {}
-      const res = { status(c: number) { codigo = c; return this }, json(b: { code?: string }) { cuerpo = b; return this } }
-      const siguio = await exigirAcceso({ originalUrl: '/api/expenses' } as never, res as never, nuevo.id)
-      check('Con la prueba vencida responde 402 PLAN_VENCIDO', !siguio && codigo === 402 && cuerpo.code === 'PLAN_VENCIDO', { codigo, cuerpo })
-      const abierta = await exigirAcceso({ originalUrl: '/api/plan' } as never, res as never, nuevo.id)
-      check('Mi plan sigue abierto', abierta)
-    }
+    check('Al terminar sin plan pago: versión limitada', fin.acceso === 'limitado' && fin.planName === 'Versión limitada', { acceso: fin.acceso, plan: fin.planName })
+    check('Limitada: sin Kiri Coach ni plan semanal', !fin.features.aiCoach && !fin.features.weeklyPlan && fin.limites.iaMensajesMes?.maxValue === 0)
+    check('Limitada: 2 categorías, 1 bolsillo, 1 mes de historial', fin.limites.nCategorias?.maxValue === 2 && fin.limites.nBolsillos?.maxValue === 1 && fin.limites.mesesHistorial?.maxValue === 1)
+    check('Limitada: deudas y gastos fijos sin límite, y los básicos siguen', fin.limites.nDeudas!.maxValue >= 999999 && fin.limites.nGastosFijos!.maxValue >= 999999 && fin.features.impulseExpenses === true && fin.features.gamification === true)
+    check('Limitada: ningún tope supera al del Básico', Object.entries(VERSION_LIMITADA).every(([k, v]) => MATRIZ[k] && v <= MATRIZ[k]!.valores.FREE))
+    check('La mejora desde la limitada es KIRI BÁSICO', mejoraPara('nCategorias', fin)?.plan === 'KIRI BÁSICO' && mejoraPara('nCategorias', fin)?.maxValue === 5 && mejoraPara('aiCoach', fin)?.plan === 'KIRI BÁSICO')
     // Comprar el Básico en la tienda devuelve el acceso
     await prisma.user.update({ where: { id: nuevo.id }, data: { planTienda: 'BASICO', planTiendaHasta: new Date(Date.now() + 30 * DIA) } })
     invalidarPlan(nuevo.id)
     const pagado = await resolverPlan(nuevo.id)
-    check('Básico comprado en la tienda: acceso pago, funciones del Básico', pagado.acceso === 'pago' && pagado.tier === 'FREE', { acceso: pagado.acceso, tier: pagado.tier })
+    check('Básico comprado en la tienda: acceso pago, funciones del Básico', pagado.acceso === 'pago' && pagado.tier === 'FREE' && pagado.features.weeklyPlan === true && pagado.limites.nCategorias?.maxValue === 5, { acceso: pagado.acceso, tier: pagado.tier })
   } finally {
     await prisma.referidoPremio.deleteMany({ where: { userId: { in: ids } } })
     await prisma.notification.deleteMany({ where: { userId: { in: ids } } }).catch(() => {})

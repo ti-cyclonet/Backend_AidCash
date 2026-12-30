@@ -8,6 +8,8 @@ import { env } from '../config/env.js'
 import { prisma } from '../config/database.js'
 import { acreditarReferido, premiarReferidoPorPago } from '../lib/invitaciones.js'
 import { resolverPlan, invalidarPlan, otorgarInsigniaPro, precioPrimerMesDisponible, pctPrimerMes, tierDeNombre, PRUEBA_BASICO_DIAS, LANZAMIENTO_BASICO } from '../lib/planes.js'
+import { regaloDeBienvenida } from '../lib/economia.js'
+import { anotarPlan, diaDePagoDeFactura, preciosDelPlan, primerDiaDePago, proximoCobroDelPlan, valorPrimeraFactura } from '../lib/plan-obligacion.js'
 import { resumenReferidos } from '../lib/referidos.js'
 import { avisar } from '../lib/push.js'
 import { z } from 'zod'
@@ -51,7 +53,7 @@ router.get('/', authMiddleware, async (req: Request, res: Response) => {
       pruebaHasta: plan.pruebaHasta ?? null,
       // Con un plan ganado encima de uno pago: lo que de verdad paga
       tierContrato: plan.tierContrato ?? null,
-      // Si puede usar la app: 'pago' | 'prueba' | 'vencido' | 'libre' (lib/planes.ts)
+      // Cómo usa la app: 'pago' | 'prueba' | 'limitado' | 'libre' (lib/planes.ts)
       acceso: plan.acceso,
       // Prueba del Básico: hasta cuándo y cuántos días le quedan
       pruebaBasico: hasta ? {
@@ -185,11 +187,9 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
     // que manda el navegador: así nadie pide "Básico" en un PRO).
     const anual = billingCycle === 'annual'
     let descuento = 0
+    const elegido = await tierDePaquete(packageId)
     const disponible = await precioPrimerMesDisponible((req as any).user.userId)
-    if (disponible && !anual) {
-      const paquete = await tierDePaquete(packageId)
-      if (paquete) descuento = pctPrimerMes(paquete.tier, paquete.precio)
-    }
+    if (disponible && !anual && elegido) descuento = pctPrimerMes(elegido.tier, elegido.precio)
 
     // La aceptación de Términos + autorización de datos ES la firma del cliente
     // en el nuevo contrato (Authoriza la registra así): sin ella no se contrata.
@@ -245,6 +245,16 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
         ...(disponible ? { descuentoPrimerMes: descuento > 0 ? Math.round(descuento) : null } : {}),
       },
     }).catch(() => {})
+
+    // Con la aceptación el plan ya está activo: queda en Obligaciones con el día y el valor de su primera factura
+    const tierElegido = elegido?.tier ?? (typeof packageName === 'string' ? tierDeNombre(packageName) : null)
+    if (aceptaDocumentos && tierElegido) {
+      const precios = await preciosDelPlan(tierElegido)
+      await anotarPlan((req as any).user.userId, {
+        tier: tierElegido, anual, monto: anual ? precios.anio : precios.mes, fecha: primerDiaDePago(),
+        ...(anual ? {} : { esteCobro: valorPrimeraFactura(precios.mes, descuento) }),
+      }).catch(e => console.error('[Plan] No se pudo anotar en Obligaciones:', e))
+    }
 
     // Medición: de qué oferta venía (proyecciones, semana_lograda, prueba_terminada…)
     registrarEvento((req as any).user.userId, 'cambio_plan', typeof origen === 'string' && origen ? origen : 'mi_plan', `${typeof packageName === 'string' ? packageName : packageId} · ${anual ? 'anual' : 'mensual'}`)
@@ -409,6 +419,14 @@ router.post('/activate-user', requireInternalKey, async (req: Request, res: Resp
       },
     })
 
+    // A Obligaciones, si /upgrade aún no lo anotó (contrato activado desde Authoriza)
+    if (welcomeFlag) {
+      const tier = tierDeNombre(welcomeFlag), anual = (user.cambioPlan as { ciclo?: string } | null)?.ciclo === 'anual'
+      const precios = await preciosDelPlan(tier)
+      await anotarPlan(user.id, { tier, anual, monto: anual ? precios.anio : precios.mes, fecha: primerDiaDePago(), ...(anual ? {} : { esteCobro: valorPrimeraFactura(precios.mes, user.descuentoPrimerMes ?? 0) }), soloSiFalta: true })
+        .catch(e => console.error('[Plan] No se pudo anotar en Obligaciones:', e))
+    }
+
     console.log(`[Plan] User ${user.correo} activated (contract ${contractId || 'N/A'})${planUpgraded ? ' — plan upgraded to ' + welcomeFlag : ''}`)
     invalidarPlan(user.id, user.correo)
 
@@ -427,8 +445,13 @@ router.post('/activate-user', requireInternalKey, async (req: Request, res: Resp
 })
 
 /**
- * GET /api/plan/welcome — check and clear pending welcome notification
- * Returns { pendingWelcome: string | null, planPrice: number | null } and clears the flag once read.
+ * GET /api/plan/welcome — bienvenida pendiente del plan que acaba de activar
+ * Devuelve { pendingWelcome, planPrice, tier, regalo }. La marca se
+ * borra cuando la persona cierra la bienvenida (POST /welcome/visto): si la app
+ * se cierra o se corta la conexión antes de verla, vuelve a salir.
+ * `tier` elige la bienvenida (BÁSICO, PLUS o PRO) y `regalo` es lo que de verdad
+ * recibió por activarlo (monedas, especie de árbol o Don Gnomo). `cobro` es
+ * cuándo y cuánto paga, tal como quedó en Obligaciones.
  */
 router.get('/welcome', authMiddleware, async (req: Request, res: Response) => {
   try {
@@ -443,6 +466,7 @@ router.get('/welcome', authMiddleware, async (req: Request, res: Response) => {
     }
 
     const welcomeFlag = user.pendingWelcome
+    const tier = tierDeNombre(welcomeFlag)
 
     // Intentar obtener el precio del plan desde Authoriza
     let planPrice: number | null = null
@@ -451,9 +475,7 @@ router.get('/welcome', authMiddleware, async (req: Request, res: Response) => {
       const response = await fetch(url)
       if (response.ok) {
         const packages = await response.json() as Array<{ name?: string; displayName?: string; price?: number; isHighlighted?: boolean }>
-        const matchedPlan = packages.find((p) =>
-          (p.name || p.displayName || '').toLowerCase().includes(welcomeFlag.toLowerCase())
-        ) || packages.find((p) => p.isHighlighted)
+        const matchedPlan = packages.find((p) => (p.price ?? 0) > 0 && tierDeNombre(p.name || p.displayName) === tier)
         if (matchedPlan && typeof matchedPlan.price === 'number') {
           planPrice = matchedPlan.price
         }
@@ -462,17 +484,19 @@ router.get('/welcome', authMiddleware, async (req: Request, res: Response) => {
       // silently ignore — price will be null
     }
 
-    // Clear the flag so it only shows once
-    await prisma.user.update({
-      where: { id: userId },
-      data: { pendingWelcome: null },
-    })
-
-    return res.json({ pendingWelcome: welcomeFlag, planPrice })
+    const regalo = await regaloDeBienvenida(userId).catch(() => null)
+    const cobro = await proximoCobroDelPlan(userId).catch(() => null)
+    return res.json({ pendingWelcome: welcomeFlag, planPrice, tier, regalo, cobro })
   } catch (error: any) {
     console.error('[Plan] Error checking welcome:', error.message)
     return res.json({ pendingWelcome: null, planPrice: null })
   }
+})
+
+/** POST /api/plan/welcome/visto — cerró la bienvenida de su plan. */
+router.post('/welcome/visto', authMiddleware, async (req: Request, res: Response) => {
+  await prisma.user.update({ where: { id: req.user!.userId }, data: { pendingWelcome: null } }).catch(() => {})
+  res.json({ ok: true })
 })
 
 /**
@@ -683,6 +707,12 @@ router.post('/factura-evento', requireInternalKey, async (req: Request, res: Res
           : { ...factura, evento, actualizada: new Date().toISOString() },
       },
     })
+
+    // Obligaciones: la factura manda en el valor y el día; al confirmarse el pago, la cuota queda resuelta
+    if ((evento === 'emitida' || evento === 'pagada') && factura.valor > 0 && factura.plan) {
+      await anotarPlan(user.id, { tier: tierDeNombre(factura.plan), fecha: diaDePagoDeFactura(factura.vence), esteCobro: factura.valor, pagado: evento === 'pagada' })
+        .catch(e => console.error('[Plan] No se pudo actualizar en Obligaciones:', e))
+    }
 
     invalidarPlan(user.id, email)
     const { title, body } = avisos[evento]

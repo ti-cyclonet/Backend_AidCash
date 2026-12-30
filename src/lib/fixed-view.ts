@@ -44,7 +44,7 @@ export function serializarFijo(f: FixedExpense, pagos: FixedExpensePayment[]) {
     periodoSiguiente,
     montoAdelantado: adelantado > 0 ? Math.round(adelantado * 100) / 100 : null,
     faltaSiguiente: siguiente.falta,
-    proximaCuotaCubierta: siguiente.pagado > 0 && siguiente.resuelto,
+    proximaCuotaCubierta: (siguiente.pagado > 0 || siguiente.marcado) && siguiente.resuelto,
     // Cuotas de periodos ya cerrados que quedaron sin cubrir
     atrasos,
     montoAtrasado: Math.round(atrasos.reduce((s, a) => s + a.falta, 0) * 100) / 100,

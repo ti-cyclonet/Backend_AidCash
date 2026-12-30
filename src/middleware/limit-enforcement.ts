@@ -1,5 +1,5 @@
 /**
- * Límites y funciones por plan (KIRI FREE / PLUS / PRO).
+ * Límites y funciones por plan (KIRI BÁSICO / PLUS / PRO y la versión limitada).
  *
  * - checkLimit('nCategorias'): antes de crear algo, ¿le cabe en su plan?
  * - requireFeature('p2pLoans'): ¿su plan incluye esta función?
@@ -88,10 +88,11 @@ export function respuestaLimite(plan: PlanResuelto, variableName: string, curren
   const lim = plan.limites[variableName]
   const nombre = lim?.displayName ?? KIRI_VARIABLE_DISPLAY[variableName] ?? variableName
   const maxValue = lim?.maxValue ?? 0
-  const mejora = mejoraPara(variableName, plan.tier)
+  const mejora = mejoraPara(variableName, plan)
   const mejoraTxt = mejora
     ? mejora.maxValue >= ILIMITADO ? `Con ${mejora.plan} no tienes límite.` : `Con ${mejora.plan} tienes ${mejora.maxValue}.`
     : ''
+  if (plan.acceso === 'limitado') return { error: 'LIMIT_REACHED', codigo: 'LIMITE', message: `En la versión limitada tienes ${maxValue} ${nombre}. ${mejoraTxt}`.trim(), variableName, currentCount, maxValue, plan: plan.planName, mejora }
   const message = maxValue <= 0
     ? `Tu plan no incluye ${nombre}. ${mejora ? `Está incluido desde ${mejora.plan}.` : ''}`.trim()
     : `Llegaste a tus ${maxValue} ${nombre} de ${plan.planName}. ${mejoraTxt}`.trim()
@@ -135,7 +136,7 @@ export function checkLimit(variableName: string) {
 /** Respuesta estándar de "tu plan no incluye esta función". */
 export function respuestaFuncion(plan: PlanResuelto, feature: string) {
   const def = MATRIZ[feature]
-  const mejora = mejoraPara(feature, plan.tier)
+  const mejora = mejoraPara(feature, plan)
   return {
     error: 'FEATURE_BLOCKED', codigo: 'FUNCION', feature,
     message: `«${def?.displayName ?? 'Esta función'}» ${mejora ? `es parte de ${mejora.plan}` : 'no está en tu plan'}.`,

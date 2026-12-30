@@ -97,9 +97,9 @@ model User {
   // factura (Authoriza) en vez de esto.
   pruebaProHasta        DateTime? @map("prueba_pro_hasta")
   // KIRI BÁSICO (2026-12-10): ya no hay plan gratis. Hasta cuándo va su prueba
-  // del Básico (30 días; 45 si llegó invitada) más los días de Básico ganados
-  // invitando. Sin plan pago y con esta fecha vencida, la app queda bloqueada
-  // salvo Mi plan y Perfil (lib/planes.ts → acceso).
+  // del Básico (30 días) más los días de Básico ganados
+  // invitando. Sin plan pago y con esta fecha vencida, usa Kiri limitado
+  // (versión limitada, lib/planes.ts → VERSION_LIMITADA).
   pruebaBasicoHasta     DateTime? @map("prueba_basico_hasta")
   // Ya vio la ventana "Kiri se actualizó" con el cambio de planes
   novedadesPlanVistoEn  DateTime? @map("novedades_plan_visto_en")
@@ -467,6 +467,8 @@ model FixedExpense {
   activoDesdePeriodo String? @map("activo_desde_periodo")
   // Mismo significado que Debt.cuotasPorPeriodo.
   cuotasPorPeriodo   Json?   @map("cuotas_por_periodo")
+  // Quién lo creó: 'plan_kiri' = su suscripción de Kiri (lib/plan-obligacion.ts); null = la persona
+  origen             String?
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 

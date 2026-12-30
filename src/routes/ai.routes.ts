@@ -23,13 +23,14 @@ async function enIdioma(req: Request, sistema: string): Promise<string> {
 }
 
 // ─── Cuotas mensuales de IA por plan ──────────────────────────────────────────
-// Cada uso cuesta en Google: FREE 5 mensajes / 5 dictados / 3 escaneos al
-// mes, PLUS 150/100/30, PRO 500/300/100 (lib/planes.ts). Solo cuenta lo que
+// Cada uso cuesta en Google: BÁSICO 30 mensajes / 20 dictados / 10 escaneos al
+// mes (0 en la versión limitada, salvo los ganados invitando), PLUS 150/100/30, PRO 500/300/100 (lib/planes.ts). Solo cuenta lo que
 // la IA sí respondió.
 
 type TipoIA = 'coach' | 'dictado' | 'escaneo'
 const VARIABLE_IA: Record<TipoIA, string> = { coach: 'iaMensajesMes', dictado: 'iaDictadosMes', escaneo: 'iaEscaneosMes' }
 const NOMBRE_IA: Record<TipoIA, string> = { coach: 'mensajes con Kiri Coach', dictado: 'dictados por voz', escaneo: 'escaneos de recibos' }
+const FUNCION_IA: Record<TipoIA, string> = { coach: 'Kiri Coach', dictado: 'Dictar por voz', escaneo: 'Escanear recibos' }
 
 async function usoIA(userId: string, tipo: TipoIA, plan?: PlanResuelto) {
   const p = plan ?? await resolverPlan(userId)
@@ -51,7 +52,15 @@ type UsoIA = Awaited<ReturnType<typeof usoIA>>
 async function hayCuota(req: Request, res: Response, tipo: TipoIA): Promise<UsoIA | null> {
   const u = await usoIA(req.user!.userId, tipo)
   if (u.plan.fuente === 'sin_conexion' || u.ilimitado || u.usados < u.limite) return u
-  const mejora = mejoraPara(VARIABLE_IA[tipo], u.plan.tier)
+  const mejora = mejoraPara(VARIABLE_IA[tipo], u.plan)
+  if (u.limite <= 0) {
+    registrarEvento(req.user!.userId, 'limite', `funcion:ia_${tipo}`, undefined, u.plan.tier)
+    res.status(403).json({
+      error: 'FEATURE_BLOCKED', codigo: 'FUNCION', feature: 'aiCoach', tipo, plan: u.plan.planName, mejora,
+      message: `${FUNCION_IA[tipo]} no está en la versión limitada.${mejora ? ` Con ${mejora.plan} tienes ${mejora.maxValue} ${NOMBRE_IA[tipo]} al mes.` : ''}`,
+    })
+    return null
+  }
   registrarEvento(req.user!.userId, 'limite', `ia:${tipo}`, undefined, u.plan.tier)
   res.status(429).json({
     error: `Usaste tus ${u.limite} ${NOMBRE_IA[tipo]} de este mes en ${u.plan.planName}.${mejora ? ` Con ${mejora.plan} tienes ${mejora.maxValue} al mes.` : ' Se renuevan el primer día del próximo mes.'}`,
