@@ -491,6 +491,8 @@ export const EN: Record<string, string> = {
   "{0} aprobó tu solicitud de préstamo.": "{0} approved your loan request.",
   "{0} canceló su solicitud de préstamo.": "{0} canceled their loan request.",
   "{0} depositó en \"{1}\".": "{0} deposited into \"{1}\".",
+  "{0} pidió retirar de \"{1}\".": "{0} asked to withdraw from \"{1}\".",
+  "Retiro por aprobar": "Withdrawal to approve",
   "{0} dividió \"{1}\" contigo: tu parte es ${2}.": "{0} split \"{1}\" with you: your share is ${2}.",
   "{0} movió la fecha del préstamo de {1} para el {2}.": "{0} moved the date of the {1} loan to {2}.",
   "{0} quiere cambiar su conexión contigo a \"{1}\" — debes aprobarlo.": "{0} wants to change their connection with you to \"{1}\" — you need to approve it.",
