@@ -101,7 +101,7 @@ export async function runSharedObligationReminders(now: Date = new Date(), soloU
     if (o.debt && o.debt.estado === 'saldada') continue
     for (const m of o.members) {
       if (m.userId === o.ownerId || (soloUsuarios && !soloUsuarios.includes(m.userId))) continue
-      const e = await serializarObligacion(o, m.userId, now)
+      const e = await serializarObligacion(o, m.userId)
       if (!e.fechaVence || e.miFalta <= 0) continue
       const [y, mes, dia] = e.fechaVence.split('-').map(Number)
       const d = diasHasta(new Date(Date.UTC(y, mes - 1, dia)), now)

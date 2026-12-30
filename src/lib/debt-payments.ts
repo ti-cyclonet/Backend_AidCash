@@ -1,11 +1,14 @@
 import { randomUUID } from 'crypto'
 import { prisma } from '../config/database.js'
 import { planPocketDeduction } from './wallet.js'
-import { debtPeriodo, debtPeriodoSiguiente, computePeriodStatus, calcularPagoDeuda, calcularAtrasos, cuotaBaseDelPeriodo, periodosRevisables, tasaDelPeriodo, esLineaCredito, estadoTrasPago, cupoDisponible } from './debt-calc.js'
-import { cuotaEfectivaTarjeta, cuotaExigibleLinea, allocateCardPayment } from './installments.js'
+import { debtPeriodo, debtPeriodoSiguiente, computePeriodStatus, calcularPagoDeuda, calcularAtrasos, periodosRevisables, tasaDelPeriodo, esLineaCredito, estadoTrasPago, cupoDisponible } from './debt-calc.js'
+import { allocateCardPayment } from './installments.js'
+import { estadoDelPeriodo } from './cuota-periodo.js'
+import { tarjetaParaPagar } from './tarjeta-pago.js'
+import { sinRepetir } from './cambio-simultaneo.js'
 import { recordMissionAction } from './missions.js'
 import { abonarPago, premiarDeudaSaldada, sinFallar } from './economia.js'
-import { serializarUnaDeuda } from './debt-view.js'
+import { cargarContextoDeudas, cuotaDeLaDeuda, serializarUnaDeuda, tasaMensualDe } from './debt-view.js'
 import { sendPushToUser } from './push.js'
 
 export interface PayDebtResult {
@@ -34,7 +37,7 @@ export interface PayDebtResult {
   esPeriodoActual: boolean
   /** Si el usuario dio el saldo real del banco: tasa mensual que resultó (y se guardó como tasa aplicada). */
   tasaObservadaMensual: number | null
-  /** La cuota del periodo se dio por cubierta con un monto distinto (ver `cuotaCompleta`). */
+  /** La cuota del periodo se dio por resuelta con un monto distinto (ver `cuotaCompleta`). */
   cuotaAjustada: boolean
 }
 
@@ -53,6 +56,12 @@ export interface OpcionesPago {
   cuotaCompleta?: boolean
   /** Cuándo se pagó de verdad, si se registra después: es la que sale en el historial */
   fecha?: Date
+  /**
+   * Se pagó con una tarjeta o crédito de compras, a estas cuotas: la billetera
+   * no se toca y lo pagado pasa a deberse en ella. Los intereses de la deuda se
+   * cobran igual: dependen de su saldo y tasa, no de con qué se paga.
+   */
+  tarjeta?: { id: string; cuotas: number }
 }
 
 /** Tasa mensual máxima que se acepta como "observada" (más que esto es un saldo mal digitado, no un interés). */
@@ -71,6 +80,9 @@ const TASA_OBSERVADA_MAX = 15
  */
 /** El periodo pedido no es ni el actual, ni el siguiente, ni una cuota atrasada de esta deuda. */
 export class PeriodoInvalidoError extends Error {}
+
+/** Se pidió pagar "lo que falta" de una cuota que ya no debe nada. */
+export class CuotaYaPagadaError extends PeriodoInvalidoError { constructor() { super('Esa cuota ya está pagada') } }
 
 /** Se intentó pagar más de lo que se debe (saldo + interés del periodo). */
 export class PagoExcedeSaldoError extends Error {
@@ -96,13 +108,15 @@ export async function resolverPeriodoDestino(
   const revisables = periodosRevisables(debt)
   if (!revisables.includes(destino)) throw new PeriodoInvalidoError('Periodo no válido para esta deuda')
   const pagos = await prisma.debtPayment.findMany({ where: { debtId: debt.id, periodo: destino } })
-  if (calcularAtrasos(debt, pagos).length === 0) throw new PeriodoInvalidoError('Esa cuota no está atrasada')
+  if (!calcularAtrasos(debt, pagos).some(a => a.periodo === destino)) throw new PeriodoInvalidoError('Esa cuota no está atrasada')
   return destino
 }
 
 export async function payDebtServer(userId: string, debtId: string, montoInput?: number, destino: DestinoPago = 'actual', opciones: OpcionesPago = {}): Promise<PayDebtResult | null> {
   const existing = await prisma.debt.findFirst({ where: { id: debtId, userId, estado: 'activa' } })
   if (!existing) return null
+
+  const tarjeta = opciones.tarjeta ? await tarjetaParaPagar(userId, opciones.tarjeta.id, debtId) : null
 
   const periodo = await resolverPeriodoDestino(existing, destino)
   const esPeriodoActual = periodo === debtPeriodo(existing)
@@ -112,29 +126,21 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
   // solo la columna base haría que pagarla marcara la tarjeta como "pagada"
   // aunque quedara pendiente todo lo financiado con ella ese periodo.
   const esLinea = esLineaCredito(existing.tipoDeuda)
-  const cuotaBase = cuotaBaseDelPeriodo(existing, periodo)
-  const installments = esLinea ? await prisma.debtCardInstallment.findMany({ where: { tarjetaId: debtId } }) : []
-
-  const paymentsThisPeriod = await prisma.debtPayment.findMany({ where: { debtId, periodo } })
-  const yaPagado = paymentsThisPeriod.reduce((s, p) => s + Number(p.montoPagado), 0)
+  const ctx = await cargarContextoDeudas([existing])
+  const installments = ctx.installmentsByTarjeta.get(debtId) ?? []
+  const paymentsThisPeriod = (ctx.paymentsByDebt.get(debtId) ?? []).filter(p => p.periodo === periodo)
   const currentSaldo = Number(existing.saldoRestante)
 
-  const tasaMensual = existing.tasaInteresAplicada
-    ? Number(existing.tasaInteresAplicada)
-    : existing.tasaInteres
-      ? Number(existing.tasaInteres)
-      : null
+  const tasaMensual = tasaMensualDe(existing)
 
   const status = computePeriodStatus(paymentsThisPeriod, periodo, currentSaldo)
   const tasaPeriodo = tasaDelPeriodo(tasaMensual, existing.frecuenciaPago)
-  const primerPago = paymentsThisPeriod.reduce<Date | null>((min, p) => !min || p.createdAt < min ? p.createdAt : min, null)
   // Compras de este periodo: todavía no generan interés (llegan en el próximo extracto)
   const comprasDelPeriodo = installments
     .filter(p => debtPeriodo(existing, p.createdAt) === periodo)
     .reduce((s, p) => s + Math.max(0, Number(p.cuotaMensual) * p.cuotasTotal - Number(p.montoAbonado)), 0)
-  const cuotaVigente = esLinea
-    ? cuotaExigibleLinea(cuotaEfectivaTarjeta(cuotaBase, installments, { tarjeta: existing, periodo }), status.saldoAlIniciarPeriodo, installments, { tarjeta: existing, periodo }, primerPago)
-    : cuotaBase
+  const cuotaVigente = cuotaDeLaDeuda(existing, ctx, periodo)
+  const antes = estadoDelPeriodo(paymentsThisPeriod, periodo, cuotaVigente)
 
   // Lo máximo que tiene sentido pagar: el saldo más el interés pendiente del
   // periodo. Antes un pago mayor dejaba la deuda en 0 pero descontaba TODO de
@@ -148,10 +154,10 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
     throw new PagoExcedeSaldoError(maximo)
   }
   // Sin monto explícito se paga lo que FALTA del periodo, no la cuota completa
-  // de nuevo (una cuota atrasada puede tener un abono parcial previo), y en un
-  // préstamo nunca más de lo que queda (la última cuota suele ser menor).
-  const faltaDelPeriodo = Math.round((cuotaVigente - (esPeriodoActual ? 0 : yaPagado)) * 100) / 100
-  const montoPago = montoInput ?? Math.max(0.01, esPrestamo ? Math.min(maximo, faltaDelPeriodo) : faltaDelPeriodo)
+  // de nuevo (puede haber un abono previo, también en el periodo en curso), y en
+  // un préstamo nunca más de lo que queda (la última cuota suele ser menor).
+  if (montoInput === undefined && antes.falta <= 0) throw new CuotaYaPagadaError()
+  const montoPago = montoInput ?? Math.max(0.01, esPrestamo ? Math.min(maximo, antes.falta) : antes.falta)
 
   let { pagoInteres, abonoCapital, nuevoSaldo } = calcularPagoDeuda(currentSaldo, tasaPeriodo, status, montoPago)
   // En una tarjeta sin tasa registrada, Kiri no inventa intereses: todo el pago va a capital
@@ -180,43 +186,44 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
 
   const totalPaidThisPeriod = status.montoPagadoEstePeriodo + montoPago
   const faltaCuota = Math.round((cuotaVigente - totalPaidThisPeriod) * 100) / 100
-  const cuotaAjustada = !!opciones.cuotaCompleta && faltaCuota > 0
-  const cuotaCubierta = totalPaidThisPeriod >= cuotaVigente || cuotaAjustada
+  const cuotaAjustada = !!opciones.cuotaCompleta && !antes.marcado && faltaCuota > 0
 
   // "Deshacer el último pago" rebobina por fecha: un pago registrado tarde
   // nunca queda antes de otro que ya estaba en el periodo.
   const ultimoPago = Math.max(0, ...paymentsThisPeriod.map(p => p.createdAt.getTime()))
-  const pagadoEn = opciones.fecha ? new Date(Math.max(opciones.fecha.getTime(), ultimoPago + 1)) : undefined
-
-  const walletDeductionData = planPocketDeduction('obligaciones', montoPago)
+  const pagadoEn = new Date(Math.max((opciones.fecha ?? new Date()).getTime(), ultimoPago + 2))
 
   const paymentId = randomUUID()
+  // El plan de cuotas va antes que el pago, que lo referencia: así, al
+  // deshacer, se sabe qué plan borrar y a qué tarjeta quitárselo.
+  const plan = tarjeta && opciones.tarjeta ? { id: randomUUID(), tarjetaId: tarjeta.id, cuotaMensual: Math.round((montoPago / opciones.tarjeta.cuotas) * 100) / 100, cuotasTotal: opciones.tarjeta.cuotas, descripcion: existing.nombre } : null
+  const conQueSePago = plan
+    ? [
+        prisma.debtCardInstallment.create({ data: plan }),
+        prisma.debt.update({ where: { id: plan.tarjetaId }, data: { saldoRestante: { increment: montoPago }, saldoPrincipal: { increment: montoPago } } }),
+      ]
+    : [prisma.user.update({ where: { id: userId }, data: planPocketDeduction('obligaciones', montoPago) })]
   const allocationOps = esLinea
     ? await allocateCardPayment(existing, paymentId, Math.max(0, abonoCapital), periodo, currentSaldo)
     : []
 
-  // "Quedó pagada la cuota" con otro valor: en un préstamo, la cuota de ESTE
-  // periodo pasa a ser lo pagado (el siguiente vuelve a la normal, igual que
-  // "Solo este mes"); en una tarjeta, cuya cuota incluye planes de cuotas, se
-  // cubre la diferencia con un marcador que no mueve saldo ni billetera.
-  const ajusteOps = !cuotaAjustada
-    ? []
-    : esLinea
-      ? [prisma.debtPayment.create({
-          data: { debtId, montoPagado: faltaCuota, abonoCapital: 0, pagoInteres: 0, saldoAnterior: nuevoSaldo, saldoPosterior: nuevoSaldo, periodo, esMarcador: true, createdAt: new Date(Date.now() - 1) },
-        })]
-      : []
+  // "Quedó pagada la cuota" con otro valor: el periodo queda resuelto con un
+  // marcador pegado al pago (no mueve saldo ni billetera). La cuota normal no
+  // cambia, y si se deshace el pago se va con él.
+  const ajusteOps = !cuotaAjustada ? [] : [prisma.debtPayment.create({
+    data: { debtId, montoPagado: faltaCuota, abonoCapital: 0, pagoInteres: 0, saldoAnterior: nuevoSaldo, saldoPosterior: nuevoSaldo, periodo, esMarcador: true, createdAt: new Date(pagadoEn.getTime() - 1) },
+  })]
 
-  await prisma.$transaction([
+  await sinRepetir(prisma.$transaction([
     prisma.debt.update({
-      where: { id: debtId },
+      where: { id: debtId, updatedAt: existing.updatedAt },
       data: {
         saldoRestante: nuevoSaldo,
         estado: nuevoEstado,
         ...(tasaObservadaMensual !== null ? { tasaInteresAplicada: tasaObservadaMensual } : {}),
-        ...(cuotaAjustada && !esLinea ? { cuotaOverride: totalPaidThisPeriod, cuotaOverridePeriodo: periodo } : {}),
       },
     }),
+    ...conQueSePago,
     ...ajusteOps,
     prisma.debtPayment.create({
       data: {
@@ -229,12 +236,13 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
         saldoPosterior: nuevoSaldo,
         periodo,
         saldoBanco: opciones.saldoReal !== undefined ? nuevoSaldo : null,
-        ...(pagadoEn ? { createdAt: pagadoEn } : {}),
+        tarjetaId: plan?.tarjetaId ?? null,
+        installmentId: plan?.id ?? null,
+        createdAt: pagadoEn,
       },
     }),
-    prisma.user.update({ where: { id: userId }, data: walletDeductionData }),
     ...allocationOps,
-  ])
+  ]))
 
   await recordMissionAction(userId, 'pagar_obligacion')
   // Monedas del árbol: pagar una obligación (+10, tope diario) y, si quedó saldada, +30 y un cofre común
@@ -259,12 +267,7 @@ export async function payDebtServer(userId: string, debtId: string, montoInput?:
   }).catch(() => {})
 
   return {
-    debt: {
-      ...vista,
-      pagadoEstePeriodo: vista.pagadoEstePeriodo || cuotaCubierta,
-      montoPagadoEstePeriodo: totalPaidThisPeriod > 0 ? totalPaidThisPeriod : null,
-      pagosPeriodo: { cantidad: paymentsThisPeriod.length + 1, ultimoMonto: montoPago, ultimoEsMarcador: false },
-    },
+    debt: vista,
     amortizacion: { montoPagado: montoPago, pagoInteres, abonoCapital },
     pagado: montoPago,
     saldoAnterior: currentSaldo,

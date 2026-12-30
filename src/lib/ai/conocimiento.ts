@@ -248,7 +248,9 @@ con sus días de pago; se cambia en Perfil).
  extracto del banco; baja sola cuando termina). Comprar con la tarjeta no cambia la cuota del mes en
  curso: si ya la pagaste, sigue "Pagada".
 - Registrar gasto ya NO está en Obligaciones: está en Gestión > Gastos (y en el botón +).
-- "Me deben": plata que prestaste a personas que no usan Kiri. Sale de tu disponible; registras
+- "Me deben" muestra todo lo que te deben: primero lo que prestaste en Social a personas con Kiri (tocar
+ a la persona lleva a sus préstamos en Social) y luego lo que prestaste a personas que no usan Kiri. Lo
+ de estas últimas se registra ahí mismo: sale de tu disponible; registras
  sus abonos (vuelven a tu billetera), fecha de pago prometida con recordatorios y botón para
  recordarle por WhatsApp. Se puede ampliar, perdonar o reabrir.
 - Estrategias de deuda: Bola de Nieve (primero la más pequeña) y Avalancha (primero la de tasa
@@ -418,8 +420,19 @@ banco": Kiri NO entra al banco ni pide claves. La idea:
  "Agregar … a Kiri" la crea en $0 y después se completa en Obligaciones.
 - Avance en efectivo: la plata entra a la billetera y queda como deuda en la tarjeta. Pago de una
  tarjeta o crédito: baja la deuda y sale de la billetera, no es un gasto nuevo.
+- Pagó una deuda o un gasto fijo: "No es eso" → "Pagué una deuda" o "Pagué un gasto fijo", y elige cuál
+ de los suyos fue (también lo que le debe a alguien en Social; ese sale de la billetera cuando la otra persona lo confirma). Queda pagado en Obligaciones con el valor
+ y la fecha del banco, sale de la billetera y no cuenta como un gasto nuevo. Un gasto fijo cobrado a una
+ tarjeta se suma a esa tarjeta. Si llegó por menos, "Con esto quedó pagada la cuota" la deja al día. Si
+ ya había anotado ese pago, "Sí, es el mismo" lo confirma sin descontarlo otra vez.
+- Billetera: arriba de los movimientos se ve lo que hay "En tu billetera", y cambia apenas registra uno.
 - Sueldo: si lo que llega se acerca o pasa de su sueldo base, Kiri sugiere "Sueldo"; puede cambiarlo a
  "Ingreso extra".
+- Le pagaron un préstamo: si el nombre de la transferencia es el de alguien a quien le prestó (en "Me
+ deben" o en Social), Kiri lo sugiere: "Laura te pagó". Al registrar baja lo que esa persona debe y la
+ plata entra a la billetera; no cuenta como ingreso. Si mandó más de lo que debía, lo que sobra queda
+ como plata extra. Si el nombre no coincide, se elige a mano en "Me pagaron" y Kiri lo recuerda para la
+ próxima. Si ese pago ya estaba anotado, lo dice y no lo suma otra vez.
 - Entre sus propias cuentas: si recibe alertas de dos bancos y pasa plata de uno a otro, Kiri junta la
  salida y la entrada en una sola tarjeta ("¿Pasaste plata entre tus cuentas?"). Con "Sí, es mía" no
  cuenta como gasto ni ingreso, y si ya había anotado una de las dos, la quita. "No, son dos" las deja

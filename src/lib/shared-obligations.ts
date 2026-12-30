@@ -11,9 +11,10 @@
 import type { TipoGrupo } from '@prisma/client'
 import { prisma } from '../config/database.js'
 import { validarGrupo } from './grupos.js'
-import { cuotaBaseDelPeriodo, debtPeriodo } from './debt-calc.js'
-import { fixedPeriodo } from './fixed-expense-payments.js'
-import { getMontoPorPeriodo, parseDiasPago } from './period.js'
+import { cargarContextoDeudas, serializarDeuda } from './debt-view.js'
+import { cargarPagosFijos, serializarFijo } from './fixed-view.js'
+import { parseDiasPago } from './period.js'
+import type { Prisma } from '@prisma/client'
 
 export const INCLUDE_OBLIGACION = {
   owner: { select: { id: true, nombre: true, avatarUrl: true } },
@@ -45,40 +46,44 @@ export function fechaDelPeriodo(periodo: string, dias: number[]): string | null 
   return `${y}-${pad(mes)}-${pad(Math.min(dia, ultimo))}`
 }
 
-/** Lo que hay que pagar en el periodo actual y cuándo. */
-export function cuotaActual(o: Pick<ObligacionCompleta, 'debt' | 'fixedExpense'>, now: Date = new Date()) {
+/** Lo que hay que pagar en el periodo actual, cuándo, y si el dueño ya lo pagó: igual que en Obligaciones. */
+export async function cuotaActual(o: Pick<ObligacionCompleta, 'debt' | 'fixedExpense'>) {
   if (o.debt) {
     const d = o.debt
-    const periodo = debtPeriodo(d, now)
-    const cuota = d.estado === 'saldada' ? 0 : Math.min(cuotaBaseDelPeriodo(d, periodo), Number(d.saldoRestante))
+    const v = serializarDeuda(d, await cargarContextoDeudas([d]))
     return {
-      tipo: 'deuda' as const, nombre: d.nombre, periodo, cuota,
+      tipo: 'deuda' as const, nombre: d.nombre, periodo: v.periodoActual,
+      cuota: d.estado === 'saldada' && !v.montoPagadoEstePeriodo ? 0 : v.cuotaPeriodo,
+      pagada: d.estado === 'saldada' || v.pagadoEstePeriodo,
       frecuencia: d.frecuenciaPago === 'quincenal' ? 'quincenal' : 'mensual',
-      fecha: fechaDelPeriodo(periodo, parseDiasPago(d.diasPago)),
-      saldo: Number(d.saldoRestante), total: Number(d.montoTotal),
+      fecha: fechaDelPeriodo(v.periodoActual, parseDiasPago(d.diasPago)),
+      saldo: v.saldoRestante as number | null, total: v.montoTotal as number | null,
     }
   }
   const f = o.fixedExpense!
-  const periodo = fixedPeriodo(f, now)
+  const v = serializarFijo(f, (await cargarPagosFijos([f])).get(f.id) ?? [])
   return {
-    tipo: 'gasto_fijo' as const, nombre: f.nombre, periodo,
-    cuota: getMontoPorPeriodo(Number(f.monto), f.frecuencia, now),
+    tipo: 'gasto_fijo' as const, nombre: f.nombre, periodo: v.periodoActual,
+    cuota: v.cuotaPeriodo, pagada: v.pagadoEstePeriodo,
     frecuencia: f.frecuencia,
-    fecha: fechaDelPeriodo(periodo, parseDiasPago(f.fechaCorte)),
+    fecha: fechaDelPeriodo(v.periodoActual, parseDiasPago(f.fechaCorte)),
     saldo: null as number | null, total: null as number | null,
   }
+}
+
+/** Al cambiar las fechas de una obligación compartida, lo que cada uno ya aportó pasa a la cuota nueva. */
+export async function moverAportes(tx: Prisma.TransactionClient, de: { debtId: string } | { fixedExpenseId: string }, destinos: Record<string, string>) {
+  const pagos = Object.keys(destinos).length === 0 ? [] : await tx.sharedObligationPago.findMany({ where: { obligation: de, periodo: { in: Object.keys(destinos) } }, select: { id: true, periodo: true } })
+  for (const p of pagos) if (destinos[p.periodo] !== p.periodo) await tx.sharedObligationPago.update({ where: { id: p.id }, data: { periodo: destinos[p.periodo] } })
 }
 
 const redondear = (n: number) => Math.round(n)
 
 /** Estado completo de la obligación visto por `userId`. */
-export async function serializarObligacion(o: ObligacionCompleta, userId: string, now: Date = new Date()) {
-  const c = cuotaActual(o, now)
+export async function serializarObligacion(o: ObligacionCompleta, userId: string) {
+  const c = await cuotaActual(o)
   // ¿El dueño ya le pagó al banco este periodo?
-  const pagadoItem = o.debt
-    ? (await prisma.debtPayment.aggregate({ where: { debtId: o.debt.id, periodo: c.periodo }, _sum: { montoPagado: true } }))._sum.montoPagado
-    : (await prisma.fixedExpensePayment.aggregate({ where: { fixedExpenseId: o.fixedExpense!.id, periodo: c.periodo }, _sum: { montoPagado: true } }))._sum.montoPagado
-  const itemPagado = c.cuota <= 0 || Number(pagadoItem ?? 0) >= c.cuota - 0.5
+  const itemPagado = c.pagada
 
   const delPeriodo = o.pagos.filter(p => p.periodo === c.periodo)
   const miembros = o.members.map(m => {

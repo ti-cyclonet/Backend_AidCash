@@ -299,6 +299,8 @@ router.post('/recibo', limiteIA, validate(reciboSchema), async (req: Request, re
 Lee la imagen y extrae comercio, fecha, total e ítems. En Colombia el punto separa miles
 ("$12.500" = 12500) y la coma los decimales; el total suele ser el valor más grande al final
 ("TOTAL", "VALOR A PAGAR", "TOTAL A PAGAR"). Ignora propinas sugeridas no pagadas.
+Si el recibo muestra que se pagó con una de las tarjetas de crédito del usuario (franquicia o banco
+que coincide con una sola), pon tarjetaId; si dice débito, efectivo, PSE o no es claro, null.
 
 Luego propone UNA acción para registrar el total (o [] si no hay total):
 - Factura de un servicio o pago recurrente que coincide con un GASTO FIJO o DEUDA del usuario

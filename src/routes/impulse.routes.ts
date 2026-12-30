@@ -15,8 +15,10 @@ import { sugerirCategoria, extraerEtiquetaCategoria } from '../lib/categorias.js
 import { alertaTrasGasto } from '../lib/category-summary.js'
 import { avisoDeCupo, serializarUnaDeuda } from '../lib/debt-view.js'
 import { sendPushToUser } from '../lib/push.js'
-import { buildInstallmentRevertOps } from '../lib/installments.js'
+import { buildInstallmentRevertOps, descuentoDeTarjeta } from '../lib/installments.js'
 import { esGastoHormiga, nombreBaseGasto } from '../lib/hormiga.js'
+import { tarjetaParaPagar, TarjetaInvalidaError, TarjetaNoEncontradaError } from '../lib/tarjeta-pago.js'
+import { liberarMovimientos } from '../lib/movimientos-correo/traspasos.js'
 import type { Prisma } from '@prisma/client'
 
 const router = Router()
@@ -209,11 +211,7 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
 
     let expense
     if (tarjetaId) {
-      const tarjeta = await prisma.debt.findFirst({ where: { id: tarjetaId, userId, estado: 'activa' } })
-      if (!tarjeta) {
-        res.status(404).json({ error: 'Tarjeta de crédito no encontrada' })
-        return
-      }
+      await tarjetaParaPagar(userId, tarjetaId)
       const numCuotas = cuotas ?? 1
       const incrementoCuota = Math.round((monto / numCuotas) * 100) / 100
       // Mismo orden que /debts/pay-with-card: el plan de cuotas se crea
@@ -264,6 +262,8 @@ router.post('/', validate(createSchema), async (req: Request, res: Response): Pr
 
     res.status(201).json({ expense, categoriaAutomatica, alertaCategoria, hogar, avisoCupo, billeteraDescontada: !!descontarBilletera && !tarjetaId, esPeriodoActual: periodo === periodoActual })
   } catch (error) {
+    if (error instanceof TarjetaNoEncontradaError) { res.status(404).json({ error: error.message }); return }
+    if (error instanceof TarjetaInvalidaError) { res.status(400).json({ error: error.message }); return }
     console.error('[CreateImpulse]', error)
     res.status(500).json({ error: 'Error al registrar gasto hormiga' })
   }
@@ -305,7 +305,7 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
     const id = req.params.id as string
 
-    const existing = await prisma.impulseExpense.findFirst({ where: { id, userId }, include: { tarjeta: { select: { nombre: true } } } })
+    const existing = await prisma.impulseExpense.findFirst({ where: { id, userId }, include: { tarjeta: { select: { nombre: true, saldoRestante: true } } } })
     if (!existing) {
       res.status(404).json({ error: 'Gasto hormiga no encontrado' })
       return
@@ -341,9 +341,9 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
       // tarjeta sin plan de cuotas ni billetera — se le quitan a la tarjeta.
       ops.push(prisma.debt.update({
         where: { id: existing.tarjetaId },
-        data: { saldoRestante: { decrement: Number(existing.monto) }, saldoPrincipal: { decrement: Number(existing.monto) } },
+        data: descuentoDeTarjeta(Number(existing.tarjeta?.saldoRestante ?? 0), Number(existing.monto)),
       }))
-    } else {
+    } else if (!existing.tarjetaBorrada) {
       // Se pagó en efectivo del bolsillo "libre" al crearlo (ver POST /,
       // rama sin tarjetaId en el frontend) — devolver ese monto.
       ops.push(prisma.user.update({
@@ -353,11 +353,13 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
     }
 
     await prisma.$transaction(ops)
+    await liberarMovimientos(userId, [id])
 
     // Qué se revirtió, para que el frontend lo diga tal cual.
     res.json({
       message: 'Gasto eliminado',
-      reversion: existing.tarjetaId
+      // Con una tarjeta que ya se eliminó no hay nada que devolver
+      reversion: existing.tarjetaBorrada ? null : existing.tarjetaId
         ? { tipo: 'tarjeta', monto: Number(existing.monto), tarjetaNombre: existing.tarjeta?.nombre ?? null }
         : { tipo: 'billetera', monto: Number(existing.monto) },
     })

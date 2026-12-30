@@ -47,7 +47,7 @@ import { MONEDAS_DIA_COMPLETO, MONEDAS_MISION, todayPeriodo, recordSemanalAction
 import { xpDelArbol } from './jardin-juego.js'
 import { resolverPlan } from './planes.js'
 import { getPeriodo } from './period.js'
-import { isDebtPending, isFixedExpensePending } from './obligation-schedule.js'
+import { pendientes } from './pendientes.js'
 import { otorgarInsignia } from './insignias.js'
 
 // ─── Catálogo (los precios viven en el servidor) ─────────────────────────────
@@ -183,12 +183,7 @@ async function obligacionesAlDia(userId: string) {
     prisma.fixedExpense.findMany({ where: { userId } }),
   ])
   if (debts.length + fes.length === 0) return false
-  const desde = new Date(Date.now() - 40 * 86400000)
-  const [dp, fp] = await Promise.all([
-    debts.length ? prisma.debtPayment.findMany({ where: { debtId: { in: debts.map(d => d.id) }, createdAt: { gte: desde } } }) : [],
-    fes.length ? prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: { in: fes.map(f => f.id) }, createdAt: { gte: desde } } }) : [],
-  ])
-  return !debts.some(d => isDebtPending(d, dp)) && !fes.some(f => isFixedExpensePending(f, fp))
+  return [...(await pendientes(debts, fes)).values()].every(p => p.falta <= 0)
 }
 
 async function periodoDeCobro(userId: string) {

@@ -7,18 +7,16 @@ import { nombreRequerido, fechaDeCorte } from '../lib/validacion.js'
 import { checkLimit } from '../middleware/limit-enforcement.js'
 import { recordMissionAction, recordOnboardingAction } from '../lib/missions.js'
 import { revertirAbono, sinFallar } from '../lib/economia.js'
-import { getNextPeriodo, getMontoPorPeriodo, parseDiasPago, esPendienteProximoPeriodo } from '../lib/period.js'
-import { buildInstallmentRevertOps } from '../lib/installments.js'
-import { fixedPeriodo, fixedPeriodoSiguiente, payFixedExpenseServer, fixedPeriodosRevisables, calcularAtrasosFijo, PeriodoFijoInvalidoError } from '../lib/fixed-expense-payments.js'
-import { resumenPagosPeriodo } from '../lib/debt-calc.js'
-import type { FixedExpensePayment, Prisma } from '@prisma/client'
-
-// ─── Estado derivado por periodo (mismo patrón que debts.routes.ts) ────────────
-
-function fixedStatus(payments: FixedExpensePayment[], periodo: string): { montoPagadoEstePeriodo: number } {
-  const total = payments.filter(p => p.periodo === periodo).reduce((s, p) => s + Number(p.montoPagado), 0)
-  return { montoPagadoEstePeriodo: total }
-}
+import { getNextPeriodo, getMontoPorPeriodo, parseDiasPago } from '../lib/period.js'
+import { buildInstallmentRevertOps, descuentoDeTarjeta } from '../lib/installments.js'
+import { fixedPeriodo, fixedProximos, payFixedExpenseServer, fixedPeriodosRevisables, calcularAtrasosFijo, cuotaDelFijo, PeriodoFijoInvalidoError } from '../lib/fixed-expense-payments.js'
+import { cargarPagosFijos, serializarFijo, serializarUnFijo } from '../lib/fixed-view.js'
+import { alEditar, leerCuotas, pagosDelUsuario, soltarCuota, type Calendario } from '../lib/cuota-periodo.js'
+import { inicioRevision } from '../lib/debt-calc.js'
+import { moverAportes } from '../lib/shared-obligations.js'
+import { CambioSimultaneoError, sinRepetir } from '../lib/cambio-simultaneo.js'
+import { liberarMovimientos } from '../lib/movimientos-correo/traspasos.js'
+import type { Prisma } from '@prisma/client'
 
 const router = Router()
 router.use(authMiddleware)
@@ -79,45 +77,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 
     const fixedExpenses = await prisma.fixedExpense.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } })
 
-    // Pagos de los periodos que se necesitan (actual, siguiente y los ya
-    // cerrados que se revisan por atrasos) en una sola query — por periodo y
-    // no por fecha de creación: una cuota atrasada puede pagarse semanas después.
-    const periodos = [...new Set(fixedExpenses.flatMap(f => [fixedPeriodo(f), fixedPeriodoSiguiente(f), ...fixedPeriodosRevisables(f)]))]
-    const recentPayments = fixedExpenses.length > 0
-      ? await prisma.fixedExpensePayment.findMany({
-          where: { fixedExpenseId: { in: fixedExpenses.map(f => f.id) }, periodo: { in: periodos } },
-        })
-      : []
-    const paymentsByExpense = new Map<string, FixedExpensePayment[]>()
-    for (const p of recentPayments) {
-      const arr = paymentsByExpense.get(p.fixedExpenseId) ?? []
-      arr.push(p)
-      paymentsByExpense.set(p.fixedExpenseId, arr)
-    }
-
-    res.json({
-      fixedExpenses: fixedExpenses.map(f => {
-        const periodo = fixedPeriodo(f)
-        const montoPorPeriodo = getMontoPorPeriodo(Number(f.monto), f.frecuencia)
-        const { montoPagadoEstePeriodo } = fixedStatus(paymentsByExpense.get(f.id) ?? [], periodo)
-        const periodoSiguiente = fixedPeriodoSiguiente(f)
-        const { montoPagadoEstePeriodo: montoAdelantado } = fixedStatus(paymentsByExpense.get(f.id) ?? [], periodoSiguiente)
-        const atrasos = calcularAtrasosFijo(f, paymentsByExpense.get(f.id) ?? [])
-        return {
-          ...f,
-          pagadoEstePeriodo: montoPagadoEstePeriodo >= montoPorPeriodo,
-          montoPagadoEstePeriodo: montoPagadoEstePeriodo > 0 ? montoPagadoEstePeriodo : null,
-          pendienteProximoPeriodo: esPendienteProximoPeriodo(f.activoDesdePeriodo, periodo),
-          periodoActual: periodo,
-          pagosPeriodo: resumenPagosPeriodo(paymentsByExpense.get(f.id) ?? [], periodo),
-          periodoSiguiente,
-          montoAdelantado: montoAdelantado > 0 ? montoAdelantado : null,
-          proximaCuotaCubierta: montoAdelantado >= montoPorPeriodo && montoAdelantado > 0,
-          atrasos,
-          montoAtrasado: Math.round(atrasos.reduce((s, a) => s + a.falta, 0) * 100) / 100,
-        }
-      }),
-    })
+    const pagos = await cargarPagosFijos(fixedExpenses)
+    res.json({ fixedExpenses: fixedExpenses.map(f => serializarFijo(f, pagos.get(f.id) ?? [])) })
   } catch (error) {
     console.error('[GetFixed]', error)
     res.status(500).json({ error: 'Error al obtener gastos fijos' })
@@ -159,7 +120,7 @@ router.post('/', validate(createSchema), checkLimit('nGastosFijos'), async (req:
           await tx.fixedExpensePayment.create({
             data: {
               fixedExpenseId: created.id,
-              montoPagado: getMontoPorPeriodo(monto, frecuenciaFinal),
+              montoPagado: cuotaDelFijo(created, fixedPeriodo(created)),
               periodo: fixedPeriodo(created),
               esMarcador: true,
             },
@@ -170,17 +131,7 @@ router.post('/', validate(createSchema), checkLimit('nGastosFijos'), async (req:
 
     await recordOnboardingAction(userId, 'registrar_obligacion')
 
-    res.status(201).json({
-      fixedExpense: {
-        ...expense,
-        pagadoEstePeriodo: !!yaPagoEstePeriodo,
-        montoPagadoEstePeriodo: yaPagoEstePeriodo ? getMontoPorPeriodo(monto, frecuenciaFinal) : null,
-        pendienteProximoPeriodo: esPendienteProximoPeriodo(expense.activoDesdePeriodo, fixedPeriodo(expense)),
-        pagosPeriodo: yaPagoEstePeriodo
-          ? { cantidad: 1, ultimoMonto: getMontoPorPeriodo(monto, frecuenciaFinal), ultimoEsMarcador: true }
-          : { cantidad: 0, ultimoMonto: null, ultimoEsMarcador: false },
-      },
-    })
+    res.status(201).json({ fixedExpense: await serializarUnFijo(expense.id) })
   } catch (error) {
     console.error('[CreateFixed]', error)
     res.status(500).json({ error: 'Error al crear gasto fijo' })
@@ -203,54 +154,45 @@ router.patch('/:id', validate(updateSchema), async (req: Request, res: Response)
     const { yaPagoEstePeriodo, nuevaProximoPeriodo, ...fields } = req.body as z.infer<typeof updateSchema>
     const data: Prisma.FixedExpenseUncheckedUpdateInput = { ...fields }
 
-    const frecuenciaFinal = fields.frecuencia ?? existing.frecuencia
-    const fechaCorteFinal = fields.fechaCorte ?? existing.fechaCorte
-    if (nuevaProximoPeriodo !== undefined) {
-      data.activoDesdePeriodo = nuevaProximoPeriodo && !yaPagoEstePeriodo
-        ? getNextPeriodo(frecuenciaFinal, parseDiasPago(fechaCorteFinal))
-        : null
-    }
-
-    const periodoAnterior = fixedPeriodo(existing)
-    const periodo = fixedPeriodo({ frecuencia: frecuenciaFinal, fechaCorte: fechaCorteFinal })
-
-    const expense = await prisma.$transaction(async tx => {
-      const updated = await tx.fixedExpense.update({ where: { id }, data })
-
-      // Cambiar frecuencia/días cambia la etiqueta del periodo en curso — lo
-      // ya pagado en él debe seguir contando (ver misma nota en PATCH /debts/:id).
-      if (periodo !== periodoAnterior) {
-        await tx.fixedExpensePayment.updateMany({ where: { fixedExpenseId: id, periodo: periodoAnterior }, data: { periodo } })
-      }
-
-      if (yaPagoEstePeriodo) {
-        const montoPorPeriodo = getMontoPorPeriodo(Number(updated.monto), updated.frecuencia)
-        const prev = await tx.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo } })
-        const falta = Math.round((montoPorPeriodo - prev.reduce((s, p) => s + Number(p.montoPagado), 0)) * 100) / 100
-        if (falta > 0) {
-          await tx.fixedExpensePayment.create({ data: { fixedExpenseId: id, montoPagado: falta, periodo, esMarcador: true } })
-        }
-      }
-      return updated
+    // ── Editar no cambia lo que ya pasó (ver lib/cuota-periodo.ts) ──
+    const now = new Date()
+    const pagos = (await cargarPagosFijos([existing])).get(id) ?? []
+    const antes: Calendario = { frecuencia: existing.frecuencia, dias: existing.fechaCorte }
+    const despues: Calendario = { frecuencia: fields.frecuencia ?? existing.frecuencia, dias: fields.fechaCorte ?? existing.fechaCorte }
+    const periodo = fixedPeriodo({ frecuencia: despues.frecuencia, fechaCorte: despues.dias }, now)
+    const cambio = alEditar({
+      antes, despues, now, pagos,
+      periodoDe: (c, d) => fixedPeriodo({ frecuencia: c.frecuencia, fechaCorte: c.dias }, d),
+      desde: inicioRevision(existing, now),
+      pasados: fixedPeriodosRevisables(existing, now),
+      previas: leerCuotas(existing.cuotasPorPeriodo),
+      activoDesdePeriodo: existing.activoDesdePeriodo,
+      cuotaAntes: p => cuotaDelFijo(existing, p),
+      cuotaDespues: p => cuotaDelFijo({ monto: fields.monto ?? existing.monto, frecuencia: despues.frecuencia, fechaCorte: despues.dias }, p),
     })
+    data.activoDesdePeriodo = cambio.activoDesdePeriodo
+    if (nuevaProximoPeriodo !== undefined || yaPagoEstePeriodo) {
+      data.activoDesdePeriodo = nuevaProximoPeriodo && !yaPagoEstePeriodo ? getNextPeriodo(despues.frecuencia, parseDiasPago(despues.dias), now) : null
+      if (cambio.cuotas[periodo] === 0) delete cambio.cuotas[periodo]
+    }
+    data.cuotasPorPeriodo = cambio.cuotas
+
+    await prisma.$transaction(async tx => {
+      await tx.fixedExpense.update({ where: { id }, data })
+      for (const m of cambio.mover) await tx.fixedExpensePayment.update({ where: { id: pagos[m.indice].id }, data: { periodo: m.periodo } })
+      await moverAportes(tx, { fixedExpenseId: id }, cambio.destinos)
+    })
+
+    if (yaPagoEstePeriodo) {
+      const vista = await serializarUnFijo(id)
+      if (!vista.pagadoEstePeriodo) await prisma.fixedExpensePayment.create({ data: { fixedExpenseId: id, montoPagado: vista.faltaEstePeriodo, periodo, esMarcador: true } })
+    }
 
     if (fields.categoria) {
       await recordMissionAction(userId, 'categorizar')
     }
 
-    const montoPorPeriodo = getMontoPorPeriodo(Number(expense.monto), expense.frecuencia)
-    const payments = await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo } })
-    const { montoPagadoEstePeriodo } = fixedStatus(payments, periodo)
-
-    res.json({
-      fixedExpense: {
-        ...expense,
-        pagadoEstePeriodo: montoPagadoEstePeriodo >= montoPorPeriodo,
-        montoPagadoEstePeriodo: montoPagadoEstePeriodo > 0 ? montoPagadoEstePeriodo : null,
-        pendienteProximoPeriodo: esPendienteProximoPeriodo(expense.activoDesdePeriodo, periodo),
-        pagosPeriodo: resumenPagosPeriodo(payments, periodo),
-      },
-    })
+    res.json({ fixedExpense: await serializarUnFijo(id) })
   } catch (error) {
     console.error('[UpdateFixed]', error)
     res.status(500).json({ error: 'Error al actualizar gasto fijo' })
@@ -287,6 +229,7 @@ router.patch('/:id/pay', validate(payFixedSchema), async (req: Request, res: Res
 
     res.json(result)
   } catch (error) {
+    if (error instanceof CambioSimultaneoError) { res.status(409).json({ error: error.message }); return }
     if (error instanceof PeriodoFijoInvalidoError) {
       res.status(400).json({ error: error.message })
       return
@@ -315,7 +258,7 @@ router.post('/:id/marcar-pagado', validate(marcarPagadoSchema), async (req: Requ
       return
     }
     const pagos = await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo } })
-    const atraso = calcularAtrasosFijo(fe, pagos)[0]
+    const atraso = calcularAtrasosFijo(fe, pagos).find(a => a.periodo === periodo)
     if (!atraso) {
       res.status(400).json({ error: 'Esa cuota no está atrasada' })
       return
@@ -346,8 +289,8 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
     // Solo se puede deshacer un pago dentro del periodo actual — un pago de un
     // periodo ya cerrado no se puede tocar (no hay columna mutable que "recuerde"
     // otra cosa).
-    const periodo = req.body.periodo === 'siguiente' ? fixedPeriodoSiguiente(existing) : fixedPeriodo(existing)
-    const payments = await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo }, orderBy: { createdAt: 'desc' } })
+    const periodos = req.body.periodo === 'siguiente' ? fixedProximos(existing) : [fixedPeriodo(existing)]
+    const payments = await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo: { in: periodos } }, orderBy: { createdAt: 'desc' } })
     if (payments.length === 0) {
       res.status(400).json({ error: 'Este gasto no tiene pagos registrados' })
       return
@@ -356,15 +299,17 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
     // 'ultimo' deshace solo el pago más reciente del periodo (ej. un abono
     // extra) y deja el resto — ver misma lógica en POST /debts/:id/undo-pay.
     const alcance: 'ultimo' | 'todo' = req.body.alcance
-    const aDeshacer = alcance === 'ultimo' ? payments.slice(0, 1) : payments
-    const restantes = payments.slice(aDeshacer.length)
+    const aDeshacer = alcance === 'ultimo' ? pagosDelUsuario(payments)[0] : payments
+    const idsDeshacer = new Set(aDeshacer.map(p => p.id))
+    const restantes = payments.filter(p => !idsDeshacer.has(p.id))
 
     // Cada pago dice por sí mismo si salió en efectivo o de una tarjeta
     // (tarjetaVinculada permanente o un pay-with-card puntual) — ya no hace
     // falta adivinar por el vínculo del gasto fijo, que solo cubría un caso.
     // Los marcadores ("ya lo había pagado por fuera") no devuelven nada:
-    // nunca salió plata de la billetera por ellos.
-    const cashPayments = aDeshacer.filter(p => !p.tarjetaId && !p.esMarcador)
+    // nunca salió plata de la billetera por ellos. Los que se hicieron con una
+    // tarjeta que ya se eliminó, tampoco.
+    const cashPayments = aDeshacer.filter(p => !p.tarjetaId && !p.esMarcador && !p.tarjetaBorrada)
     const cardPayments = aDeshacer.filter(p => p.tarjetaId)
     const montoDevolver = cashPayments.reduce((s, p) => s + Number(p.montoPagado), 0)
 
@@ -383,7 +328,8 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
     }
 
     const ops: Prisma.PrismaPromise<unknown>[] = [
-      prisma.fixedExpensePayment.deleteMany({ where: { id: { in: aDeshacer.map(p => p.id) } } }),
+      prisma.fixedExpensePayment.deleteMany({ where: { id: { in: [...idsDeshacer] } } }),
+      prisma.fixedExpense.update({ where: { id, updatedAt: existing.updatedAt }, data: { cuotasPorPeriodo: periodos.reduce((c, p) => soltarCuota(c, p, restantes), leerCuotas(existing.cuotasPorPeriodo)) } }),
     ]
     if (montoDevolver > 0) {
       ops.push(prisma.user.update({
@@ -394,37 +340,27 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
         },
       }))
     }
+    const saldos = new Map((await prisma.debt.findMany({ where: { id: { in: [...montoPorTarjetaVinculada.keys()] } }, select: { id: true, saldoRestante: true } })).map(t => [t.id, Number(t.saldoRestante)]))
     for (const [tarjetaId, monto] of montoPorTarjetaVinculada) {
-      ops.push(prisma.debt.update({
-        where: { id: tarjetaId },
-        data: {
-          saldoRestante: { decrement: monto },
-          saldoPrincipal: { decrement: monto },
-        },
-      }))
+      ops.push(prisma.debt.update({ where: { id: tarjetaId }, data: descuentoDeTarjeta(saldos.get(tarjetaId) ?? monto, monto) }))
     }
     ops.push(...(await buildInstallmentRevertOps(userId, installmentIds)))
 
-    await prisma.$transaction(ops)
+    await sinRepetir(prisma.$transaction(ops))
+    await liberarMovimientos(userId, [...idsDeshacer])
     // Pagos deshechos el mismo día: se devuelven sus monedas del árbol
-    for (const p of aDeshacer) await sinFallar('reverso de pago', () => revertirAbono(userId, 'pago', p.id))
+    for (const p of aDeshacer) {
+      await sinFallar('reverso de pago', () => revertirAbono(userId, 'pago', p.id))
+      if (p.installmentId) await sinFallar('reverso de pago con tarjeta', () => revertirAbono(userId, 'pago', p.installmentId!))
+    }
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { cashBalance: true, walletAhorro: true, walletObligaciones: true, walletLibre: true, walletEndeudamiento: true },
     })
 
-    const montoPorPeriodo = getMontoPorPeriodo(Number(existing.monto), existing.frecuencia)
-    const { montoPagadoEstePeriodo } = fixedStatus(restantes, periodo)
-
     res.json({
-      fixedExpense: {
-        ...existing,
-        pagadoEstePeriodo: montoPagadoEstePeriodo >= montoPorPeriodo,
-        montoPagadoEstePeriodo: montoPagadoEstePeriodo > 0 ? montoPagadoEstePeriodo : null,
-        pendienteProximoPeriodo: esPendienteProximoPeriodo(existing.activoDesdePeriodo, periodo),
-        pagosPeriodo: resumenPagosPeriodo(restantes, periodo),
-      },
+      fixedExpense: await serializarUnFijo(id),
       montoDevuelto: montoDevolver,
       pagosDeshechos: aDeshacer.length,
       revertidoDeTarjeta: cardPayments.length > 0
@@ -439,6 +375,7 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
       },
     })
   } catch (error) {
+    if (error instanceof CambioSimultaneoError) { res.status(409).json({ error: error.message }); return }
     console.error('[UndoPayFixed]', error)
     res.status(500).json({ error: 'Error al deshacer pago de gasto fijo' })
   }

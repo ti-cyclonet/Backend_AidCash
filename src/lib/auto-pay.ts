@@ -26,25 +26,17 @@
  *    configurado — se deja pendiente y se avisa por push para que decida a mano.
  */
 import { prisma } from '../config/database.js'
-import { getMontoPorPeriodo } from './period.js'
-import { parseDays, fixedExpenseDay, isDebtPending, isFixedExpensePending } from './obligation-schedule.js'
-import { cuotaBaseDelPeriodo, debtPeriodo, esLineaCredito } from './debt-calc.js'
-import { serializarUnaDeuda } from './debt-view.js'
+import { diasDeCobro, seCobra } from './obligation-schedule.js'
+import { pendientes } from './pendientes.js'
 import { payDebtServer } from './debt-payments.js'
 import { payFixedExpenseServer } from './fixed-expense-payments.js'
 import { avisar } from './push.js'
-import type { Debt, FixedExpense } from '@prisma/client'
 
 export interface AutoPayRunSummary {
   debtsPaid: number
   fixedExpensesPaid: number
   skippedInsufficientFunds: number
   errors: number
-}
-
-/** true si HOY es exactamente uno de `days` (el día de vencimiento en sí). */
-function isDueToday(today: number, days: number[]): boolean {
-  return days.includes(today)
 }
 
 async function notifyAutoPaySkipped(userId: string, nombre: string, monto: number) {
@@ -63,39 +55,25 @@ async function notifyAutoPaySkipped(userId: string, nombre: string, monto: numbe
  * fijos de TODOS los usuarios con pago automático activo — mismo patrón
  * "sin cron por usuario" que ya usa obligation-due-dates.ts.
  */
-export async function runAutoPay(now: Date = new Date()): Promise<AutoPayRunSummary> {
-  const today = now.getDate()
+export async function runAutoPay(now: Date = new Date(), soloUsuarios?: string[]): Promise<AutoPayRunSummary> {
   const summary: AutoPayRunSummary = { debtsPaid: 0, fixedExpensesPaid: 0, skippedInsufficientFunds: 0, errors: 0 }
 
-  const fortyDaysAgo = new Date(now.getTime() - 40 * 24 * 60 * 60 * 1000)
-
+  // `soloUsuarios` limita la corrida (pruebas)
+  const deEllos = soloUsuarios ? { userId: { in: soloUsuarios } } : {}
   const [autoDebts, autoFixed] = await Promise.all([
-    prisma.debt.findMany({ where: { estado: 'activa', pagoAutomatico: true } }),
-    prisma.fixedExpense.findMany({ where: { pagoAutomatico: true } }),
+    prisma.debt.findMany({ where: { estado: 'activa', pagoAutomatico: true, ...deEllos } }),
+    prisma.fixedExpense.findMany({ where: { pagoAutomatico: true, ...deEllos } }),
   ])
 
-  const [debtPayments, fixedPayments] = await Promise.all([
-    autoDebts.length > 0
-      ? prisma.debtPayment.findMany({ where: { debtId: { in: autoDebts.map((d: Debt) => d.id) }, createdAt: { gte: fortyDaysAgo } } })
-      : Promise.resolve([]),
-    autoFixed.length > 0
-      ? prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: { in: autoFixed.map((f: FixedExpense) => f.id) }, createdAt: { gte: fortyDaysAgo } } })
-      : Promise.resolve([]),
-  ])
+  const vencenHoy = autoDebts.filter(d => seCobra(diasDeCobro(d.diasPago), now))
+  const fijosHoy = autoFixed.filter(f => seCobra(diasDeCobro(f.fechaCorte), now))
+  // Lo que falta de cada cuota: con un abono previo solo se cobra el resto
+  const porPagar = await pendientes(vencenHoy, fijosHoy)
 
   // ─── Deudas ───────────────────────────────────────────────────────────────
-  for (const debt of autoDebts) {
+  for (const debt of vencenHoy) {
     try {
-      if (!isDebtPending(debt, debtPayments)) continue
-      const days = parseDays(debt.diasPago)
-      if (days.length === 0 || !isDueToday(today, days)) continue
-
-      // Para tarjetas, el monto real de esta cuota incluye lo financiado con
-      // ella (pay-with-card) — no solo la columna base (ver cuotaEfectivaTarjeta).
-      // Línea de crédito: la cuota exigible (nunca más de lo que se debe; en $0 no hay nada que cobrar)
-      const montoPago = esLineaCredito(debt.tipoDeuda)
-        ? (await serializarUnaDeuda(debt.id)).cuotaPeriodo
-        : cuotaBaseDelPeriodo(debt, debtPeriodo(debt))
+      const montoPago = porPagar.get(debt.id)?.falta ?? 0
       if (!(montoPago > 0)) continue
 
       const user = await prisma.user.findUnique({ where: { id: debt.userId }, select: { cashBalance: true } })
@@ -115,16 +93,14 @@ export async function runAutoPay(now: Date = new Date()): Promise<AutoPayRunSumm
   }
 
   // ─── Gastos fijos ─────────────────────────────────────────────────────────
-  for (const fe of autoFixed) {
+  for (const fe of fijosHoy) {
     try {
-      if (!isFixedExpensePending(fe, fixedPayments)) continue
-      const days = fixedExpenseDay(fe.fechaCorte)
-      if (days.length === 0 || !isDueToday(today, days)) continue
+      const montoPago = porPagar.get(fe.id)?.falta ?? 0
+      if (!(montoPago > 0)) continue
 
       // Con tarjeta vinculada, la tarjeta absorbe el pago — no depende de
       // cuánto efectivo tenga el usuario, así que se cobra siempre.
       if (!fe.tarjetaVinculadaId) {
-        const montoPago = getMontoPorPeriodo(Number(fe.monto), fe.frecuencia)
         const user = await prisma.user.findUnique({ where: { id: fe.userId }, select: { cashBalance: true } })
         if (!user || Number(user.cashBalance) < montoPago) {
           await notifyAutoPaySkipped(fe.userId, fe.nombre, montoPago)

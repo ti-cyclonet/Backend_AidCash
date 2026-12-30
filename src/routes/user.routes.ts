@@ -1,3 +1,4 @@
+import { liberarMovimientos } from '../lib/movimientos-correo/traspasos.js'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { fechaDelMovimiento, fechaParaGuardar } from '../lib/validacion.js'
@@ -676,6 +677,7 @@ router.delete('/wallet/income/:id', walletLimiter, async (req: Request, res: Res
       }),
       ...revertOps,
     ])
+    await liberarMovimientos(userId, [record.id])
 
     res.json({
       message: 'Ingreso eliminado',

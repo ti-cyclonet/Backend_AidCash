@@ -6,6 +6,8 @@ import { validate } from '../middleware/validate.js'
 import { avisar } from '../lib/push.js'
 import { planPocketCredit, planPocketDeduction } from '../lib/wallet.js'
 import { tipoGrupoSchema } from '../lib/grupos.js'
+import { cargarContextoDeudas, serializarDeuda } from '../lib/debt-view.js'
+import { cargarPagosFijos, serializarFijo } from '../lib/fixed-view.js'
 import { INCLUDE_OBLIGACION, cargarObligacion, cuotaActual, rolesConDueno, serializarObligacion, validarMiembros } from '../lib/shared-obligations.js'
 
 /**
@@ -46,12 +48,11 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       include: INCLUDE_OBLIGACION,
       orderBy: { createdAt: 'desc' },
     })
-    const now = new Date()
     const obligaciones = []
     for (const o of lista) {
       // Una deuda ya saldada deja de salir
       if (o.debt && o.debt.estado === 'saldada') continue
-      obligaciones.push(await serializarObligacion(o, userId, now))
+      obligaciones.push(await serializarObligacion(o, userId))
     }
     res.json({ obligaciones })
   } catch (error) {
@@ -65,12 +66,14 @@ router.get('/compartibles', async (req: Request, res: Response): Promise<void> =
   try {
     const userId = req.user!.userId
     const [deudas, gastos] = await Promise.all([
-      prisma.debt.findMany({ where: { userId, estado: { not: 'saldada' }, compartida: null }, select: { id: true, nombre: true, cuotaPeriodo: true, frecuenciaPago: true, saldoRestante: true }, orderBy: { createdAt: 'desc' } }),
-      prisma.fixedExpense.findMany({ where: { userId, compartida: null }, select: { id: true, nombre: true, monto: true, frecuencia: true }, orderBy: { createdAt: 'desc' } }),
+      prisma.debt.findMany({ where: { userId, estado: { not: 'saldada' }, compartida: null }, orderBy: { createdAt: 'desc' } }),
+      prisma.fixedExpense.findMany({ where: { userId, compartida: null }, orderBy: { createdAt: 'desc' } }),
     ])
+    // La cuota de cada periodo, la misma que se ve en Obligaciones (una quincenal es la mitad del mes)
+    const [ctx, pagos] = await Promise.all([cargarContextoDeudas(deudas), cargarPagosFijos(gastos)])
     res.json({
-      deudas: deudas.map(d => ({ id: d.id, nombre: d.nombre, cuota: Number(d.cuotaPeriodo), frecuencia: d.frecuenciaPago, saldo: Number(d.saldoRestante) })),
-      gastosFijos: gastos.map(g => ({ id: g.id, nombre: g.nombre, cuota: Number(g.monto), frecuencia: g.frecuencia })),
+      deudas: deudas.map(d => ({ id: d.id, nombre: d.nombre, cuota: serializarDeuda(d, ctx).cuotaPeriodo, frecuencia: d.frecuenciaPago, saldo: Number(d.saldoRestante) })),
+      gastosFijos: gastos.map(g => ({ id: g.id, nombre: g.nombre, cuota: serializarFijo(g, pagos.get(g.id) ?? []).cuotaPeriodo || Number(g.monto), frecuencia: g.frecuencia })),
     })
   } catch (error) {
     console.error('[SharedObligations:compartibles]', error)
@@ -101,7 +104,7 @@ router.post('/', validate(crearSchema), async (req: Request, res: Response): Pro
       include: INCLUDE_OBLIGACION,
     })
     const yo = primerNombre(o.owner.nombre)
-    const c = cuotaActual(o)
+    const c = await cuotaActual(o)
     for (const m of miembros) {
       if (m.userId === userId) continue
       avisar(m.userId, {
@@ -139,7 +142,7 @@ router.patch('/:id', validate(editarSchema), async (req: Request, res: Response)
       })),
     ])
     const nueva = (await cargarObligacion(o.id))!
-    const c = cuotaActual(nueva)
+    const c = await cuotaActual(nueva)
     const yo = primerNombre(o.owner.nombre)
     for (const m of miembros) {
       if (m.userId === userId) continue
@@ -162,7 +165,7 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
     const o = await cargarObligacion(String(req.params.id))
     if (!o || !o.members.some(m => m.userId === userId)) { res.status(404).json({ error: 'No encontrada' }); return }
-    const c = cuotaActual(o)
+    const c = await cuotaActual(o)
     const nombre = primerNombre(o.members.find(m => m.userId === userId)!.user.nombre)
 
     if (o.ownerId === userId) {
@@ -244,7 +247,7 @@ router.post('/pagos/:pagoId/responder', validate(responderSchema), async (req: R
     if (!pago) { res.status(404).json({ error: 'Abono no encontrado o ya procesado' }); return }
     const monto = Number(pago.monto)
     const o = (await cargarObligacion(pago.obligationId))!
-    const c = cuotaActual(o)
+    const c = await cuotaActual(o)
 
     if (aceptar) {
       if (Number(pago.user.cashBalance) < monto) { res.status(400).json({ error: 'Esa persona ya no tiene saldo suficiente en Kiri' }); return }

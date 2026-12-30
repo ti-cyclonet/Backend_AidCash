@@ -272,6 +272,10 @@ model Debt {
   // `cuotaOverride`; al pasar al siguiente vuelve sola a `cuotaPeriodo`.
   cuotaOverride        Decimal? @map("cuota_override") @db.Decimal(12, 2)
   cuotaOverridePeriodo String?  @map("cuota_override_periodo")
+  // Cuota con que quedó cada periodo que ya no debe cambiar: los cerrados y los
+  // ya pagados ({ "2026-11": 300000 }). Al editar la cuota o las fechas, la
+  // nueva aplica desde el primer periodo sin pagar (ver lib/cuota-periodo.ts).
+  cuotasPorPeriodo     Json?    @map("cuotas_por_periodo")
   // Deuda compartida (Social > Deudas, solo pareja/familia) — la deuda sigue
   // perteneciendo por completo a `userId` (mismos pagos/undo-pay/amortización
   // de siempre, sin tabla de conciliación ni aprobación). Estos campos son
@@ -383,6 +387,9 @@ model DebtPayment {
   // Saldo que dijo el banco después de este pago (si el usuario lo dio): con él
   // se separan los intereses y cargos reales de una tarjeta.
   saldoBanco     Decimal? @map("saldo_banco") @db.Decimal(12, 2)
+  // Se pagó con una tarjeta que después se eliminó (tarjetaId quedó en null):
+  // deshacerlo no devuelve nada a la billetera, de ahí nunca salió.
+  tarjetaBorrada Boolean  @default(false) @map("tarjeta_borrada")
   createdAt      DateTime @default(now()) @map("created_at")
 
   debt        Debt                 @relation(fields: [debtId], references: [id], onDelete: Cascade)
@@ -458,6 +465,8 @@ model FixedExpense {
   // mes futuro en vez de "Vencido". Sin esto no había forma de distinguir una
   // obligación genuinamente nueva de una que ya debía haberse pagado este mes.
   activoDesdePeriodo String? @map("activo_desde_periodo")
+  // Mismo significado que Debt.cuotasPorPeriodo.
+  cuotasPorPeriodo   Json?   @map("cuotas_por_periodo")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -485,6 +494,8 @@ model FixedExpensePayment {
   installmentId  String?  @map("installment_id")
   // Mismo significado que DebtPayment.esMarcador.
   esMarcador     Boolean  @default(false) @map("es_marcador")
+  // Mismo significado que DebtPayment.tarjetaBorrada.
+  tarjetaBorrada Boolean  @default(false) @map("tarjeta_borrada")
   createdAt      DateTime @default(now()) @map("created_at")
 
   fixedExpense FixedExpense         @relation(fields: [fixedExpenseId], references: [id], onDelete: Cascade)
@@ -553,6 +564,8 @@ model ImpulseExpense {
   // de cuotas creado. Ambos null si se pagó con el disponible (caso normal).
   tarjetaId     String?  @map("tarjeta_id")
   installmentId String?  @map("installment_id")
+  // Mismo significado que DebtPayment.tarjetaBorrada.
+  tarjetaBorrada Boolean @default(false) @map("tarjeta_borrada")
   createdAt DateTime @default(now()) @map("created_at")
 
   user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1339,7 +1352,7 @@ model MovimientoBanco {
   esHormiga     Boolean?  @map("es_hormiga")
   clasificado   Boolean   @default(false)
   noTraspaso    Boolean   @default(false) @map("no_traspaso") // dijo que no fue entre sus cuentas
-  registroId    String?   @map("registro_id") // gasto (impulse_expenses), ingreso o avance (income_records) o pago de un crédito (debt_payments)
+  registroId    String?   @map("registro_id") // gasto (impulse_expenses), ingreso o avance (income_records) o pago de una deuda (debt_payments), de un gasto fijo (fixed_expense_payments) o de un préstamo (loan_payments)
   resueltoEn    DateTime? @map("resuelto_en")
   createdAt     DateTime  @default(now()) @map("created_at")
 
