@@ -60,7 +60,9 @@ export function getPeriodoQuincenal(diasPago: number[] = [], now: Date = new Dat
     return `${getPeriodoMensual(now)}-${day <= 15 ? 'Q1' : 'Q2'}`
   }
 
-  const [d1, d2] = boundary
+  // En un mes corto el día 30 o 31 se cobra el último: el 28 de febrero ya es la segunda quincena
+  const ultimo = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  const [d1, d2] = [Math.min(boundary[0], ultimo), Math.min(boundary[1], ultimo)]
   if (day >= d1 && day < d2) return `${getPeriodoMensual(now)}-Q1`
   if (day >= d2) return `${getPeriodoMensual(now)}-Q2`
   // day < d1: todavía dentro del periodo Q2 que arrancó el mes anterior.
@@ -125,6 +127,18 @@ export function periodoSiguienteDe(periodoDe: (d: Date) => string, now: Date = n
     if (p !== actual) return p
   }
   return actual
+}
+
+/** Los próximos periodos (4): una cuota adelantada puede quedar más allá del siguiente si después cambió la frecuencia. */
+export function periodosProximos(periodoDe: (d: Date) => string, now: Date = new Date(), cuantos = 4): string[] {
+  const out = [periodoDe(now)]
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  for (let i = 0; i < 400 * cuantos && out.length <= cuantos; i++) {
+    d.setDate(d.getDate() + 1)
+    const p = periodoDe(d)
+    if (p !== out[out.length - 1]) out.push(p)
+  }
+  return out.slice(1)
 }
 
 /**

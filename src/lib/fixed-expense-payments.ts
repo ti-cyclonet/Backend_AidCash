@@ -1,7 +1,11 @@
 import { prisma } from '../config/database.js'
 import { planPocketDeduction } from './wallet.js'
-import { getPeriodo, getMontoPorPeriodo, parseDiasPago, periodoSiguienteDe, periodosAnteriores } from './period.js'
-import { ATRASOS_MAX_DIAS, type Atraso } from './debt-calc.js'
+import { getPeriodo, getMontoPorPeriodo, parseDiasPago, periodoSiguienteDe, periodosAnteriores, periodosProximos } from './period.js'
+import { inicioRevision, type Atraso } from './debt-calc.js'
+import { cuotaGuardada, estadoDelPeriodo, fechaDeCobro } from './cuota-periodo.js'
+import { tarjetaParaPagar } from './tarjeta-pago.js'
+import { sinRepetir } from './cambio-simultaneo.js'
+import { serializarUnFijo } from './fixed-view.js'
 import { randomUUID } from 'crypto'
 import { recordMissionAction } from './missions.js'
 import { abonarPago, sinFallar } from './economia.js'
@@ -19,16 +23,25 @@ export function fixedPeriodoSiguiente(fe: { frecuencia: string; fechaCorte: stri
   return periodoSiguienteDe(d => fixedPeriodo(fe, d), now)
 }
 
+/** Periodos donde puede haber cuotas adelantadas (el siguiente es el primero). */
+export function fixedProximos(fe: { frecuencia: string; fechaCorte: string }, now: Date = new Date()): string[] {
+  return periodosProximos(d => fixedPeriodo(fe, d), now)
+}
+
 /** Máximo de cuotas atrasadas que se muestran (un gasto semanal olvidado 6 meses serían 26). */
 export const ATRASOS_FIJO_MAX = 6
 
-type FixedParaAtrasos = { frecuencia: string; fechaCorte: string; monto: unknown; createdAt: Date; activoDesdePeriodo?: string | null }
+type FixedParaAtrasos = { frecuencia: string; fechaCorte: string; monto: unknown; createdAt: Date; activoDesdePeriodo?: string | null; cuotasPorPeriodo?: unknown }
+
+/** Lo que hay que pagar del gasto en `periodo`: la cuota con que quedó ese periodo o la vigente. */
+export function cuotaDelFijo(fe: { monto: unknown; frecuencia: string; fechaCorte: string; cuotasPorPeriodo?: unknown }, periodo: string): number {
+  // Una semana vale según las semanas de SU mes (4 o 5): con el mes de hoy, una ya pagada quedaba debiendo
+  return cuotaGuardada(fe, periodo) ?? getMontoPorPeriodo(Number(fe.monto), fe.frecuencia, fechaDeCobro({ frecuencia: fe.frecuencia, dias: fe.fechaCorte }, periodo))
+}
 
 /** Periodos ya cerrados que se revisan por atrasos (mismo criterio que deudas, ver periodosRevisables). */
 export function fixedPeriodosRevisables(fe: FixedParaAtrasos, now: Date = new Date()): string[] {
-  const tope = new Date(now.getTime() - ATRASOS_MAX_DIAS * 86_400_000)
-  const desde = fe.createdAt > tope ? fe.createdAt : tope
-  return periodosAnteriores(d => fixedPeriodo(fe, d), desde, now)
+  return periodosAnteriores(d => fixedPeriodo(fe, d), inicioRevision(fe, now), now)
     .filter(p => !fe.activoDesdePeriodo || p >= fe.activoDesdePeriodo)
     .slice(-ATRASOS_FIJO_MAX)
 }
@@ -40,23 +53,19 @@ export function fixedPeriodosRevisables(fe: FixedParaAtrasos, now: Date = new Da
  */
 export function calcularAtrasosFijo(
   fe: FixedParaAtrasos,
-  payments: { periodo: string; montoPagado: unknown }[],
+  payments: { periodo: string; montoPagado: unknown; esMarcador?: boolean }[],
   now: Date = new Date(),
 ): Atraso[] {
-  const cuota = getMontoPorPeriodo(Number(fe.monto), fe.frecuencia, now)
   const atrasos: Atraso[] = []
   for (const periodo of fixedPeriodosRevisables(fe, now)) {
-    const pagado = payments.filter(p => p.periodo === periodo).reduce((s, p) => s + Number(p.montoPagado), 0)
-    const falta = Math.round((cuota - pagado) * 100) / 100
-    if (falta > 0.009) atrasos.push({ periodo, cuota, pagado, falta })
+    const cuota = cuotaDelFijo(fe, periodo)
+    const { pagado, falta } = estadoDelPeriodo(payments, periodo, cuota)
+    if (falta > 0) atrasos.push({ periodo, cuota, pagado, falta })
   }
   return atrasos
 }
 
 export class PeriodoFijoInvalidoError extends Error {}
-
-/** La tarjeta con que se pagó no es del usuario o ya no está activa. */
-export class TarjetaNoEncontradaError extends Error { constructor() { super('Tarjeta de crédito no encontrada') } }
 
 export interface OpcionesPagoFijo {
   /** Cuándo se pagó de verdad, si se registra después (movimientos del banco) */
@@ -89,8 +98,7 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
   if (!existing) return null
   // La misma tarjeta vinculada y de contado es el pago de siempre; otra (o a cuotas) lleva su plan
   const otraTarjeta = opciones.tarjeta && (opciones.tarjeta.id !== existing.tarjetaVinculadaId || opciones.tarjeta.cuotas > 1)
-    ? await prisma.debt.findFirst({ where: { id: opciones.tarjeta.id, userId, estado: 'activa' } }) : null
-  if (opciones.tarjeta && opciones.tarjeta.id !== existing.tarjetaVinculadaId && !otraTarjeta) throw new TarjetaNoEncontradaError()
+    ? await tarjetaParaPagar(userId, opciones.tarjeta.id) : null
 
   let periodo: string
   if (destino === 'actual') periodo = fixedPeriodo(existing)
@@ -98,45 +106,43 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
   else {
     if (!fixedPeriodosRevisables(existing).includes(destino)) throw new PeriodoFijoInvalidoError('Periodo no válido para este gasto')
     const pagosPrevios = await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo: destino } })
-    if (calcularAtrasosFijo(existing, pagosPrevios).length === 0) throw new PeriodoFijoInvalidoError('Esa cuota no está atrasada')
+    if (!calcularAtrasosFijo(existing, pagosPrevios).some(a => a.periodo === destino)) throw new PeriodoFijoInvalidoError('Esa cuota no está atrasada')
     periodo = destino
   }
-  const montoPorPeriodo = getMontoPorPeriodo(Number(existing.monto), existing.frecuencia)
-  // Sin monto, una cuota atrasada con abono parcial se completa por lo que falta.
-  const pagadoAntes = destino !== 'actual' && destino !== 'siguiente'
-    ? (await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo } })).reduce((s, p) => s + Number(p.montoPagado), 0)
-    : 0
-  const montoPago = montoInput ?? Math.max(0.01, Math.round((montoPorPeriodo - pagadoAntes) * 100) / 100)
+  const cuota = cuotaDelFijo(existing, periodo)
   const prevPayments = await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: id, periodo } })
-  const prevPaid = prevPayments.reduce((s, p) => s + Number(p.montoPagado), 0)
-  const totalPaid = prevPaid + montoPago
-  // "Con este valor quedó pagada la cuota" (ej. el recibo llegó más bajo): la
-  // diferencia se cubre con un marcador — no mueve billetera ni tarjeta, no es
-  // gasto, y deja el periodo pagado sin saldo pendiente.
-  const faltaCuota = Math.round((montoPorPeriodo - totalPaid) * 100) / 100
-  const ajusteOps = cuotaCompleta && faltaCuota > 0
-    ? [prisma.fixedExpensePayment.create({ data: { fixedExpenseId: id, montoPagado: faltaCuota, periodo, esMarcador: true, createdAt: new Date(Date.now() - 1) } })]
-    : []
-  const isFullyPaid = totalPaid >= montoPorPeriodo || ajusteOps.length > 0
-  /* el id del pago es la referencia de sus monedas (para revertirlas si se deshace) */
-  const paymentId = randomUUID()
+  const antes = estadoDelPeriodo(prevPayments, periodo, cuota)
+  // Sin monto se paga lo que falta de esa cuota (puede haber un abono previo, también en el periodo en curso)
+  if (montoInput === undefined && antes.falta <= 0) throw new PeriodoFijoInvalidoError('Esa cuota ya está pagada')
+  const montoPago = montoInput ?? antes.falta
   // "Deshacer el último pago" va por fecha: uno registrado tarde nunca queda antes de otro del periodo
   const ultimoPago = Math.max(0, ...prevPayments.map(p => p.createdAt.getTime()))
-  const cuando = opciones.fecha ? { createdAt: new Date(Math.max(opciones.fecha.getTime(), ultimoPago + 1)) } : {}
+  const createdAt = new Date(Math.max((opciones.fecha ?? new Date()).getTime(), ultimoPago + 2))
+  // "Con este valor quedó pagada la cuota" (ej. el recibo llegó más bajo): un
+  // marcador pegado al pago deja el periodo resuelto — no mueve billetera ni
+  // tarjeta, no es gasto, y si se deshace el pago se va con él.
+  const faltaCuota = Math.round((cuota - antes.pagado - montoPago) * 100) / 100
+  const ajusteOps = cuotaCompleta && !antes.marcado && faltaCuota > 0
+    ? [prisma.fixedExpensePayment.create({ data: { fixedExpenseId: id, montoPagado: faltaCuota, periodo, esMarcador: true, createdAt: new Date(createdAt.getTime() - 1) } })]
+    : []
+  const tocar = prisma.fixedExpense.update({ where: { id, updatedAt: existing.updatedAt }, data: { updatedAt: new Date() } })
+  /* el id del pago es la referencia de sus monedas (para revertirlas si se deshace) */
+  const paymentId = randomUUID()
 
   if (otraTarjeta) {
     const { cuotas } = opciones.tarjeta!
     const installmentId = randomUUID()
-    await prisma.$transaction([
+    await sinRepetir(prisma.$transaction([
+      tocar,
       ...ajusteOps,
       prisma.debtCardInstallment.create({ data: { id: installmentId, tarjetaId: otraTarjeta.id, cuotaMensual: Math.round((montoPago / cuotas) * 100) / 100, cuotasTotal: cuotas, descripcion: existing.nombre } }),
-      prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, tarjetaId: otraTarjeta.id, installmentId, ...cuando } }),
+      prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, tarjetaId: otraTarjeta.id, installmentId, createdAt } }),
       prisma.debt.update({ where: { id: otraTarjeta.id }, data: { saldoRestante: { increment: montoPago }, saldoPrincipal: { increment: montoPago } } }),
-    ])
+    ]))
     await recordMissionAction(userId, 'pagar_obligacion')
     await sinFallar('pago de gasto fijo', () => abonarPago(userId, paymentId))
     return {
-      fixedExpense: { ...existing, pagadoEstePeriodo: isFullyPaid, montoPagadoEstePeriodo: totalPaid, pagosPeriodo: { cantidad: prevPayments.length + 1, ultimoMonto: montoPago, ultimoEsMarcador: false } },
+      fixedExpense: await serializarUnFijo(id),
       pagoId: paymentId,
       pagoConTarjeta: true,
       tarjetaNombre: otraTarjeta.nombre,
@@ -145,20 +151,21 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
   }
 
   if (opciones.tarjeta !== null && existing.tarjetaVinculadaId && existing.tarjetaVinculada) {
-    await prisma.$transaction([
+    await sinRepetir(prisma.$transaction([
+      tocar,
       ...ajusteOps,
-      prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, tarjetaId: existing.tarjetaVinculadaId, ...cuando } }),
+      prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, tarjetaId: existing.tarjetaVinculadaId, createdAt } }),
       prisma.debt.update({
         where: { id: existing.tarjetaVinculadaId },
         data: { saldoRestante: { increment: montoPago }, saldoPrincipal: { increment: montoPago } },
       }),
-    ])
+    ]))
 
     await recordMissionAction(userId, 'pagar_obligacion')
     await sinFallar('pago de gasto fijo', () => abonarPago(userId, paymentId))
 
     return {
-      fixedExpense: { ...existing, pagadoEstePeriodo: isFullyPaid, montoPagadoEstePeriodo: totalPaid, pagosPeriodo: { cantidad: prevPayments.length + 1, ultimoMonto: montoPago, ultimoEsMarcador: false } },
+      fixedExpense: await serializarUnFijo(id),
       pagoId: paymentId,
       pagoConTarjeta: true,
       tarjetaNombre: existing.tarjetaVinculada.nombre,
@@ -167,17 +174,18 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
   }
 
   const walletDeductionData = planPocketDeduction('obligaciones', montoPago)
-  await prisma.$transaction([
+  await sinRepetir(prisma.$transaction([
+    tocar,
     ...ajusteOps,
-    prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, ...cuando } }),
+    prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, createdAt } }),
     prisma.user.update({ where: { id: userId }, data: walletDeductionData }),
-  ])
+  ]))
 
   await recordMissionAction(userId, 'pagar_obligacion')
   await sinFallar('pago de gasto fijo', () => abonarPago(userId, paymentId))
 
   return {
-    fixedExpense: { ...existing, pagadoEstePeriodo: isFullyPaid, montoPagadoEstePeriodo: totalPaid, pagosPeriodo: { cantidad: prevPayments.length + 1, ultimoMonto: montoPago, ultimoEsMarcador: false } },
+    fixedExpense: await serializarUnFijo(id),
     pagoId: paymentId,
     pagoConTarjeta: false,
   }

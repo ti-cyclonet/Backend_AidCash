@@ -8,12 +8,17 @@ import { checkLimit, respuestaFuncion } from '../middleware/limit-enforcement.js
 import { resolverPlan } from '../lib/planes.js'
 import { recordOnboardingAction, recordMissionAction } from '../lib/missions.js'
 import { abonarPago, premiarDeudaSaldada, revertirAbono, sinFallar } from '../lib/economia.js'
-import { getPeriodo, getNextPeriodo, getMontoPorPeriodo, parseDiasPago } from '../lib/period.js'
-import { cuotaEfectivaTarjeta, reverseCardPaymentAllocations, buildInstallmentRevertOps } from '../lib/installments.js'
-import { debtPeriodo, debtPeriodoSiguiente, computePeriodStatus, calcularPagoDeuda, calcularAtrasos, cuotaBaseDelPeriodo, periodosRevisables, tasaDelPeriodo, esLineaCredito, estadoTrasPago } from '../lib/debt-calc.js'
+import { getPeriodo, getNextPeriodo, parseDiasPago } from '../lib/period.js'
+import { reverseCardPaymentAllocations, buildInstallmentRevertOps } from '../lib/installments.js'
+import { debtPeriodo, debtProximos, calcularAtrasos, inicioRevision, periodosRevisables, esLineaCredito } from '../lib/debt-calc.js'
+import { alEditar, estadoDelPeriodo, leerCuotas, pagosDelUsuario, soltarCuota, type Calendario } from '../lib/cuota-periodo.js'
 import { payDebtServer, PeriodoInvalidoError, PagoExcedeSaldoError } from '../lib/debt-payments.js'
-import { cargarContextoDeudas, serializarDeuda, serializarUnaDeuda, avisoDeCupo } from '../lib/debt-view.js'
-import { randomUUID } from 'crypto'
+import { payFixedExpenseServer, PeriodoFijoInvalidoError } from '../lib/fixed-expense-payments.js'
+import { TarjetaInvalidaError, TarjetaNoEncontradaError } from '../lib/tarjeta-pago.js'
+import { moverAportes } from '../lib/shared-obligations.js'
+import { CambioSimultaneoError, sinRepetir } from '../lib/cambio-simultaneo.js'
+import { liberarMovimientos } from '../lib/movimientos-correo/traspasos.js'
+import { cargarContextoDeudas, cuotaDeLaDeuda, serializarDeuda, serializarUnaDeuda, avisoDeCupo } from '../lib/debt-view.js'
 import type { Prisma } from '@prisma/client'
 
 const router = Router()
@@ -86,7 +91,8 @@ const updateDebtSchema = z.object({
   // "Solo este mes": la cuota del periodo ACTUAL cambia a este valor y el
   // siguiente vuelve sola a `cuotaPeriodo`. Antes esa opción del formulario
   // no enviaba nada y el cambio se perdía en silencio.
-  cuotaSoloEstePeriodo: z.number().min(0.01).optional(),
+  // null = quitar el ajuste y volver a la cuota normal
+  cuotaSoloEstePeriodo: z.number().min(0.01).nullable().optional(),
 }).strict()
 
 const undoPaySchema = z.object({
@@ -360,6 +366,7 @@ router.post('/:id/pay', validate(payDebtSchema), async (req: Request, res: Respo
 
     res.json(result)
   } catch (error) {
+    if (error instanceof CambioSimultaneoError) { res.status(409).json({ error: error.message }); return }
     if (error instanceof PeriodoInvalidoError) {
       res.status(400).json({ error: error.message })
       return
@@ -395,7 +402,7 @@ router.post('/:id/marcar-pagado', validate(marcarPagadoSchema), async (req: Requ
       return
     }
     const pagos = await prisma.debtPayment.findMany({ where: { debtId: id, periodo } })
-    const atraso = calcularAtrasos(debt, pagos)[0]
+    const atraso = calcularAtrasos(debt, pagos).find(a => a.periodo === periodo)
     if (!atraso) {
       res.status(400).json({ error: 'Esa cuota no está atrasada' })
       return
@@ -442,9 +449,9 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
     // Solo se puede deshacer un pago que quede DENTRO del periodo actual de la
     // deuda — al no haber columnas mutables, el periodo es lo único que define
     // "el pago más reciente"; un pago de un periodo ya cerrado no se puede tocar.
-    const periodo = destino === 'siguiente' ? debtPeriodoSiguiente(existing) : debtPeriodo(existing)
+    const periodos = destino === 'siguiente' ? debtProximos(existing) : [debtPeriodo(existing)]
     const payments = await prisma.debtPayment.findMany({
-      where: { debtId: id, periodo },
+      where: { debtId: id, periodo: { in: periodos } },
       orderBy: { createdAt: 'desc' },
     })
     if (payments.length === 0) {
@@ -456,7 +463,11 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
     // hizo después de pagar la cuota) y deja el resto intacto. Siempre el más
     // reciente y nunca uno del medio: cada pago guarda el saldo/interés que
     // había justo antes, así que solo se puede "rebobinar" desde el final.
-    const aDeshacer = alcance === 'ultimo' ? payments.slice(0, 1) : payments
+    // (Con "quedó pagada la cuota", el pago y su marcador se van juntos.)
+    const aDeshacer = alcance === 'ultimo' ? pagosDelUsuario(payments)[0] : payments
+    const idsDeshacer = new Set(aDeshacer.map(p => p.id))
+    const quedan = payments.filter(p => !idsDeshacer.has(p.id))
+    const cuotas = periodos.reduce((c, p) => soltarCuota(c, p, quedan), leerCuotas(existing.cuotasPorPeriodo))
 
     // El saldoRestante solo se redujo por el capital (no por intereses), así que
     // debemos devolver solo el CAPITAL al saldo, no el monto total pagado —
@@ -470,7 +481,8 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
     // ("ya la había pagado por fuera") tampoco devuelven nada: nunca salió
     // plata de la billetera por ellos — antes se trataban como efectivo y
     // deshacerlos le REGALABA al usuario el valor de la cuota.
-    const cashPayments = aDeshacer.filter(p => !p.tarjetaId && !p.esMarcador)
+    // Los que se hicieron con una tarjeta que ya se eliminó, tampoco.
+    const cashPayments = aDeshacer.filter(p => !p.tarjetaId && !p.esMarcador && !p.tarjetaBorrada)
     const cardPayments = aDeshacer.filter(p => p.tarjetaId)
     const montoDevolver = cashPayments.reduce((sum, p) => sum + Number(p.montoPagado), 0)
 
@@ -481,10 +493,11 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
 
     const ops: Prisma.PrismaPromise<unknown>[] = [
       prisma.debt.update({
-        where: { id },
+        where: { id, updatedAt: existing.updatedAt },
         data: {
           saldoRestante: { increment: totalCapitalAbonado },
           estado: 'activa',
+          cuotasPorPeriodo: cuotas,
         },
       }),
     ]
@@ -502,18 +515,19 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
     // de su plan y acreditan a la billetera lo que sí se había abonado ya
     // (ver buildInstallmentRevertOps).
     ops.push(...(await buildInstallmentRevertOps(userId, [...installmentIds])))
-    // Si `existing` es la propia tarjeta, los pagos en efectivo que se están
+    // Si `existing` es la propia tarjeta, los pagos que se están
     // deshaciendo son pagos que ELLA MISMA repartió entre sus planes de cuotas
     // vigentes al registrarse — hay que devolverles ese montoAbonado antes de
     // borrar los DebtPayment (una vez borrados, la asignación se va en cascada
     // pero ya no se puede reconstruir cuánto corresponde a cada plan).
     if (esLineaCredito(existing.tipoDeuda)) {
-      ops.push(...(await reverseCardPaymentAllocations(cashPayments.map(p => p.id))))
+      ops.push(...(await reverseCardPaymentAllocations(aDeshacer.map(p => p.id))))
     }
     ops.push(prisma.debtPayment.deleteMany({ where: { id: { in: aDeshacer.map(p => p.id) } } }))
 
-    const results = await prisma.$transaction(ops)
+    const results = await sinRepetir(prisma.$transaction(ops))
     const debt = results[0] as typeof existing
+    await liberarMovimientos(userId, [...idsDeshacer])
     // Pagos deshechos el mismo día: se devuelven sus monedas del árbol
     for (const p of aDeshacer) {
       await sinFallar('reverso de pago', () => revertirAbono(userId, 'pago', p.id))
@@ -553,6 +567,7 @@ router.post('/:id/undo-pay', validate(undoPaySchema), async (req: Request, res: 
       },
     })
   } catch (error) {
+    if (error instanceof CambioSimultaneoError) { res.status(409).json({ error: error.message }); return }
     console.error('[UndoPayDebt]', error)
     res.status(500).json({ error: 'Error al deshacer pago de deuda' })
   }
@@ -573,82 +588,87 @@ router.patch('/:id', validate(updateDebtSchema), async (req: Request, res: Respo
 
     const { yaPagoEstePeriodo, nuevaProximoPeriodo, cuotaSoloEstePeriodo, ...fields } = req.body as z.infer<typeof updateDebtSchema>
 
-    // Al editar la tasa declarada, sincronizar también la tasa APLICADA — antes
-    // quedaban desincronizadas (el pago siempre usa tasaInteresAplicada, que se
-    // congelaba en el valor de creación y nunca se actualizaba desde acá).
+    const tipoFinal = fields.tipoDeuda ?? existing.tipoDeuda
+    const esLinea = esLineaCredito(tipoFinal), eraLinea = esLineaCredito(existing.tipoDeuda)
+    if (!esLinea && (fields.cuotaPeriodo ?? Number(existing.cuotaPeriodo)) <= 0) {
+      res.status(400).json({ error: 'La cuota de un préstamo tiene que ser mayor que 0' })
+      return
+    }
     const data: Prisma.DebtUncheckedUpdateInput = { ...fields }
-    if ('tasaInteres' in fields) {
+
+    // La tasa APLICADA (la que usan los pagos) sigue a la declarada solo si de
+    // verdad cambió: guardar otro dato borraba la que se aprendió del banco.
+    if (fields.tasaInteres !== undefined && fields.tasaInteres !== (existing.tasaInteres != null ? Number(existing.tasaInteres) : null)) {
       data.tasaInteresAplicada = fields.tasaInteres
     }
 
-    const frecuenciaFinal = fields.frecuenciaPago ?? existing.frecuenciaPago
-    const diasFinal = fields.diasPago ?? existing.diasPago
-    if (nuevaProximoPeriodo !== undefined) {
-      data.activoDesdePeriodo = nuevaProximoPeriodo && !yaPagoEstePeriodo
-        ? getNextPeriodo(frecuenciaFinal, parseDiasPago(diasFinal))
-        : null
+    // Un préstamo no tiene cupo; al pasar una línea de crédito a préstamo se borra
+    if ('tipoDeuda' in fields && !esLinea) data.cupoTotal = null
+    // Estado: una línea de crédito nunca queda saldada (su cupo sigue), y un préstamo lo está si no debe nada
+    if (fields.estado === undefined && existing.estado !== 'vencida') {
+      const saldo = fields.saldoRestante ?? Number(existing.saldoRestante)
+      if (esLinea || (existing.estado === 'saldada' && saldo > 0)) data.estado = 'activa'
+      else if (fields.saldoRestante !== undefined && saldo <= 0) data.estado = 'saldada'
     }
 
-    const periodoAnterior = debtPeriodo(existing)
-    const periodo = debtPeriodo({ frecuenciaPago: frecuenciaFinal, diasPago: diasFinal })
+    // ── Editar no cambia lo que ya pasó (ver lib/cuota-periodo.ts) ──
+    const now = new Date()
+    const ctx = await cargarContextoDeudas([existing])
+    const pagos = ctx.paymentsByDebt.get(id) ?? []
+    const antes: Calendario = { frecuencia: existing.frecuenciaPago, dias: existing.diasPago }
+    const despues: Calendario = { frecuencia: fields.frecuenciaPago ?? existing.frecuenciaPago, dias: fields.diasPago ?? existing.diasPago }
+    const periodoAnterior = debtPeriodo(existing, now)
+    const periodo = debtPeriodo({ frecuenciaPago: despues.frecuencia, diasPago: despues.dias }, now)
+    const pasados = periodosRevisables(existing, now)
+    // Una línea de crédito no arrastra cuotas atrasadas: al volverla préstamo, sus meses cerrados no deben nada
+    const sinAtrasos = (p: string) => eraLinea && p < periodoAnterior
+    const cambio = alEditar({
+      antes, despues, now, pasados, pagos,
+      periodoDe: (c, d) => debtPeriodo({ frecuenciaPago: c.frecuencia, diasPago: c.dias }, d),
+      desde: inicioRevision(existing, now),
+      previas: leerCuotas(existing.cuotasPorPeriodo),
+      activoDesdePeriodo: existing.activoDesdePeriodo,
+      cuotaAntes: p => sinAtrasos(p) ? estadoDelPeriodo(pagos, p, 0).pagado : cuotaDeLaDeuda(existing, ctx, p),
+      cuotaDespues: () => fields.cuotaPeriodo ?? Number(existing.cuotaPeriodo),
+    })
+    data.activoDesdePeriodo = cambio.activoDesdePeriodo
+    if (nuevaProximoPeriodo !== undefined || yaPagoEstePeriodo) {
+      data.activoDesdePeriodo = nuevaProximoPeriodo && !yaPagoEstePeriodo ? getNextPeriodo(despues.frecuencia, parseDiasPago(despues.dias), now) : null
+      if (cambio.cuotas[periodo] === 0) delete cambio.cuotas[periodo]
+    }
+    data.cuotasPorPeriodo = cambio.cuotas
 
-    if (cuotaSoloEstePeriodo !== undefined) {
+    const normal = fields.cuotaPeriodo ?? Number(existing.cuotaPeriodo)
+    if (cuotaSoloEstePeriodo && cuotaSoloEstePeriodo !== normal) {
       data.cuotaOverride = cuotaSoloEstePeriodo
       data.cuotaOverridePeriodo = periodo
-    } else if (fields.cuotaPeriodo !== undefined) {
-      // Cambio permanente de cuota: cualquier ajuste "solo este periodo" queda sin efecto.
+    } else if (cuotaSoloEstePeriodo !== undefined || normal !== Number(existing.cuotaPeriodo)) {
+      // Se quitó el ajuste, o cambió la cuota normal: cualquier ajuste "solo este periodo" queda sin efecto.
       data.cuotaOverride = null
       data.cuotaOverridePeriodo = null
     } else if (existing.cuotaOverridePeriodo === periodoAnterior && periodo !== periodoAnterior) {
-      // El periodo en curso cambió de etiqueta (otra frecuencia/días): el ajuste lo acompaña.
-      data.cuotaOverridePeriodo = periodo
+      // El periodo en curso cambió de etiqueta: el ajuste lo acompaña, salvo que ahora se pague con otra frecuencia
+      data.cuotaOverridePeriodo = antes.frecuencia === despues.frecuencia ? periodo : null
+      if (antes.frecuencia !== despues.frecuencia) data.cuotaOverride = null
     }
-
-    const tipoFinal = fields.tipoDeuda ?? existing.tipoDeuda
-    // Un préstamo no tiene cupo; al pasar una línea de crédito a préstamo se borra
-    if ('tipoDeuda' in fields && !esLineaCredito(tipoFinal)) data.cupoTotal = null
-    // Si la deuda pasa a ser línea de crédito y estaba "saldada", vuelve a estar disponible
-    if (esLineaCredito(tipoFinal) && existing.estado === 'saldada') data.estado = 'activa'
-
-    const installments = esLineaCredito(tipoFinal)
-      ? await prisma.debtCardInstallment.findMany({ where: { tarjetaId: id } })
-      : []
 
     const debt = await prisma.$transaction(async tx => {
       const updated = await tx.debt.update({ where: { id }, data })
-
-      // Cambiar la frecuencia o los días de una quincenal cambia la etiqueta
-      // del periodo en curso ("2026-09" → "2026-09-Q2", o la frontera Q1/Q2).
-      // Lo que ya se pagó en el periodo en curso debe seguir contando — si
-      // no, la deuda pasaba de "Pagada" a "Vencida" solo por editarla.
-      if (periodo !== periodoAnterior) {
-        await tx.debtPayment.updateMany({ where: { debtId: id, periodo: periodoAnterior }, data: { periodo } })
-      }
-
-      if (yaPagoEstePeriodo) {
-        const cuotaVigente = esLineaCredito(updated.tipoDeuda)
-          ? cuotaEfectivaTarjeta(cuotaBaseDelPeriodo(updated, periodo), installments, { tarjeta: updated, periodo })
-          : cuotaBaseDelPeriodo(updated, periodo)
-        const prev = await tx.debtPayment.findMany({ where: { debtId: id, periodo } })
-        const falta = Math.round((cuotaVigente - prev.reduce((s, p) => s + Number(p.montoPagado), 0)) * 100) / 100
-        if (falta > 0) {
-          // Mismo marcador que POST / con yaPagoEstePeriodo: no toca saldo ni billetera.
-          await tx.debtPayment.create({
-            data: {
-              debtId: id,
-              montoPagado: falta,
-              abonoCapital: 0,
-              pagoInteres: 0,
-              saldoAnterior: updated.saldoRestante,
-              saldoPosterior: updated.saldoRestante,
-              periodo,
-              esMarcador: true,
-            },
-          })
-        }
-      }
+      for (const m of cambio.mover) await tx.debtPayment.update({ where: { id: pagos[m.indice].id }, data: { periodo: m.periodo } })
+      // Lo que ya aportó cada uno en Social también pasa a la cuota nueva
+      await moverAportes(tx, { debtId: id }, cambio.destinos)
       return updated
     })
+
+    if (yaPagoEstePeriodo) {
+      const vista = await serializarUnaDeuda(id)
+      if (!vista.pagadoEstePeriodo || vista.sinCobro) {
+        // Mismo marcador que POST / con yaPagoEstePeriodo: no toca saldo ni billetera.
+        await prisma.debtPayment.create({
+          data: { debtId: id, montoPagado: vista.faltaEstePeriodo, abonoCapital: 0, pagoInteres: 0, saldoAnterior: debt.saldoRestante, saldoPosterior: debt.saldoRestante, periodo, esMarcador: true },
+        })
+      }
+    }
 
     res.json({ debt: await serializarUnaDeuda(debt.id) })
   } catch (error) {
@@ -717,6 +737,8 @@ router.post('/:id/ajustar-saldo', validate(ajustarSaldoSchema), async (req: Requ
         data: {
           saldoRestante: saldoBanco,
           ...(tipo === 'compras' ? { saldoPrincipal: { increment: diferencia } } : {}),
+          // Un préstamo que el banco muestra en $0 ya se terminó de pagar
+          ...(!esLinea && saldoBanco <= 0 ? { estado: 'saldada' as const } : {}),
           ...(tasaObservada !== null ? { tasaInteresAplicada: tasaObservada } : {}),
         },
       }),
@@ -804,7 +826,15 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
       return
     }
 
-    await prisma.debt.delete({ where: { id } })
+    // Si era una tarjeta, lo que se pagó con ella no salió de la billetera:
+    // queda anotado para que deshacer o borrar ese pago no la infle.
+    const conEsta = { where: { tarjetaId: id }, data: { tarjetaBorrada: true } }
+    await prisma.$transaction([
+      prisma.debtPayment.updateMany(conEsta),
+      prisma.fixedExpensePayment.updateMany(conEsta),
+      prisma.impulseExpense.updateMany(conEsta),
+      prisma.debt.delete({ where: { id } }),
+    ])
     res.json({ message: 'Deuda eliminada' })
   } catch (error) {
     console.error('[DeleteDebt]', error)
@@ -835,126 +865,14 @@ router.post('/pay-with-card', validate(payWithCardSchema), async (req: Request, 
     const userId = req.user!.userId
     const { tarjetaId, monto, cuotas, sourceType, sourceId } = req.body
 
-    // Verificar que la tarjeta existe y pertenece al usuario
-    const tarjeta = await prisma.debt.findFirst({ where: { id: tarjetaId, userId, estado: 'activa' } })
-    if (!tarjeta) {
-      res.status(404).json({ error: 'Tarjeta de crédito no encontrada' })
+    // El mismo pago de siempre (cuota, intereses, atrasos), solo que lo pone la tarjeta
+    const r = sourceType === 'debt'
+      ? await payDebtServer(userId, sourceId, monto, 'actual', { tarjeta: { id: tarjetaId, cuotas } })
+      : await payFixedExpenseServer(userId, sourceId, monto, 'actual', false, { tarjeta: { id: tarjetaId, cuotas } })
+    if (!r) {
+      res.status(404).json({ error: sourceType === 'debt' ? 'Deuda no encontrada' : 'Gasto fijo no encontrado' })
       return
     }
-
-    // Calcular incremento de cuota = monto / cuotas
-    const incrementoCuota = Math.round((monto / cuotas) * 100) / 100
-    // Referencia de las monedas del árbol (el plan de cuotas creado) y si la deuda quedó saldada
-    let refPagoTarjeta = '', deudaSaldadaConTarjeta = false
-
-    if (sourceType === 'debt') {
-      // Verificar que la deuda existe
-      const deuda = await prisma.debt.findFirst({ where: { id: sourceId, userId, estado: 'activa' } })
-      if (!deuda) {
-        res.status(404).json({ error: 'Deuda no encontrada' })
-        return
-      }
-
-      const montoPago = monto
-      const currentSaldo = Number(deuda.saldoRestante)
-      const tasaMensual = deuda.tasaInteresAplicada
-        ? Number(deuda.tasaInteresAplicada)
-        : deuda.tasaInteres
-          ? Number(deuda.tasaInteres)
-          : null
-      const periodo = debtPeriodo(deuda)
-      const paymentsThisPeriod = await prisma.debtPayment.findMany({ where: { debtId: sourceId, periodo } })
-      const status = computePeriodStatus(paymentsThisPeriod, periodo, currentSaldo)
-
-      // Pagar con tarjeta NO exime del interés de la deuda original — el costo
-      // financiero de esa deuda depende de su saldo y tasa, no de cómo se pagó.
-      // Misma función que usa /pay, para que partir/completar con tarjeta calce
-      // exactamente igual que hacerlo en efectivo.
-      const { pagoInteres, abonoCapital, nuevoSaldo } = calcularPagoDeuda(currentSaldo, tasaDelPeriodo(tasaMensual, deuda.frecuenciaPago), status, montoPago)
-      // Pagar una tarjeta con otra tarjeta no la "salda": su cupo sigue disponible
-      const nuevoEstado = estadoTrasPago(deuda.tipoDeuda, nuevoSaldo)
-
-      // El id del plan de cuotas se genera ANTES de la transacción para poder
-      // enlazarlo desde el mismo DebtPayment que lo originó — así undo-pay
-      // sabe exactamente qué plan borrar y qué tarjeta revertir, en vez de
-      // adivinar (antes no había ningún enlace: undo-pay trataba TODO pago
-      // como si hubiera salido en efectivo, sin importar cómo se pagó).
-      const installmentId = randomUUID()
-      refPagoTarjeta = installmentId; deudaSaldadaConTarjeta = nuevoEstado === 'saldada'
-
-      await prisma.$transaction([
-        // El plan de cuotas va PRIMERO: el pago lo referencia por FK
-        // (installmentId), así que debe existir antes de que se cree el pago
-        // que apunta a él — Postgres valida la llave foránea al momento de
-        // cada statement dentro de la transacción, no al final.
-        prisma.debtCardInstallment.create({
-          data: { id: installmentId, tarjetaId, cuotaMensual: incrementoCuota, cuotasTotal: cuotas, descripcion: deuda.nombre },
-        }),
-        prisma.debt.update({
-          where: { id: sourceId },
-          data: { saldoRestante: nuevoSaldo, estado: nuevoEstado },
-        }),
-        prisma.debtPayment.create({
-          data: {
-            debtId: sourceId,
-            montoPagado: montoPago,
-            abonoCapital,
-            pagoInteres,
-            saldoAnterior: currentSaldo,
-            saldoPosterior: nuevoSaldo,
-            periodo,
-            tarjetaId,
-            installmentId,
-          },
-        }),
-        // La tarjeta sí recibe el monto completo (ella le presta el 100% al
-        // usuario, sin importar cuánto de eso era interés de la deuda original)
-        prisma.debt.update({
-          where: { id: tarjetaId },
-          data: {
-            saldoRestante: { increment: monto },
-            saldoPrincipal: { increment: monto },
-          },
-        }),
-      ])
-    } else {
-      // sourceType === 'fixed'
-      const gasto = await prisma.fixedExpense.findFirst({ where: { id: sourceId, userId } })
-      if (!gasto) {
-        res.status(404).json({ error: 'Gasto fijo no encontrado' })
-        return
-      }
-
-      const montoPorPeriodo = getMontoPorPeriodo(Number(gasto.monto), gasto.frecuencia)
-      const montoPago = monto || montoPorPeriodo
-      const periodoGasto = gasto.frecuencia === 'quincenal'
-        ? getPeriodo('quincenal', parseDiasPago(gasto.fechaCorte))
-        : getPeriodo(gasto.frecuencia)
-
-      const installmentId = randomUUID()
-      refPagoTarjeta = installmentId
-
-      await prisma.$transaction([
-        prisma.debtCardInstallment.create({
-          data: { id: installmentId, tarjetaId, cuotaMensual: incrementoCuota, cuotasTotal: cuotas, descripcion: gasto.nombre },
-        }),
-        prisma.fixedExpensePayment.create({
-          data: { fixedExpenseId: sourceId, montoPagado: montoPago, periodo: periodoGasto, tarjetaId, installmentId },
-        }),
-        prisma.debt.update({
-          where: { id: tarjetaId },
-          data: {
-            saldoRestante: { increment: monto },
-            saldoPrincipal: { increment: monto },
-          },
-        }),
-      ])
-    }
-
-    // Pagar con la tarjeta también es pagar la obligación (antes no contaba para la misión)
-    await recordMissionAction(userId, 'pagar_obligacion')
-    if (refPagoTarjeta) await sinFallar('pago con tarjeta', () => abonarPago(userId, refPagoTarjeta))
-    if (deudaSaldadaConTarjeta) await sinFallar('deuda saldada', () => premiarDeudaSaldada(userId, sourceId))
 
     // Estado actualizado de la tarjeta (cuota exigible, cupo y disponible)
     const tarjetaActualizada = await serializarUnaDeuda(tarjetaId)
@@ -964,10 +882,14 @@ router.post('/pay-with-card', validate(payWithCardSchema), async (req: Request, 
       tarjeta: tarjetaActualizada,
       avisoCupo: avisoDeCupo(tarjetaActualizada),
       cuotasAgregadas: cuotas,
-      incrementoCuota,
+      incrementoCuota: Math.round((monto / cuotas) * 100) / 100,
       montoTotalAgregado: monto,
     })
   } catch (error) {
+    if (error instanceof CambioSimultaneoError) { res.status(409).json({ error: error.message }); return }
+    if (error instanceof TarjetaNoEncontradaError) { res.status(404).json({ error: error.message }); return }
+    if (error instanceof TarjetaInvalidaError || error instanceof PeriodoInvalidoError || error instanceof PeriodoFijoInvalidoError) { res.status(400).json({ error: error.message }); return }
+    if (error instanceof PagoExcedeSaldoError) { res.status(400).json({ error: error.message, codigo: 'PAGO_EXCEDE_SALDO', maximo: error.maximo }); return }
     console.error('[PayWithCard]', error)
     res.status(500).json({ error: 'Error al pagar con tarjeta' })
   }

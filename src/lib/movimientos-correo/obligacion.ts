@@ -7,7 +7,9 @@
 import { prisma } from '../../config/database.js'
 import { debtPeriodo } from '../debt-calc.js'
 import { PagoExcedeSaldoError, PeriodoInvalidoError, payDebtServer } from '../debt-payments.js'
-import { PeriodoFijoInvalidoError, TarjetaNoEncontradaError, fixedPeriodo, payFixedExpenseServer } from '../fixed-expense-payments.js'
+import { PeriodoFijoInvalidoError, fixedPeriodo, payFixedExpenseServer } from '../fixed-expense-payments.js'
+import { CambioSimultaneoError } from '../cambio-simultaneo.js'
+import { TarjetaInvalidaError, TarjetaNoEncontradaError } from '../tarjeta-pago.js'
 
 export class ErrorObligacion extends Error { constructor(message: string, readonly status: number) { super(message) } }
 
@@ -31,7 +33,8 @@ export async function pagarObligacion(userId: string, movId: string, p: PedidoOb
     r = p.yaAnotado ? { pagoId: await pagoAnotado(userId, p), liquidada: false } : await pagar(userId, Number(mov.monto), p)
   } catch (e) {
     await prisma.movimientoBanco.update({ where: { id: mov.id }, data: { estado: 'pendiente', resueltoEn: null } })
-    if (e instanceof PagoExcedeSaldoError || e instanceof PeriodoInvalidoError || e instanceof PeriodoFijoInvalidoError) throw new ErrorObligacion(e.message, 400)
+    if (e instanceof PagoExcedeSaldoError || e instanceof PeriodoInvalidoError || e instanceof PeriodoFijoInvalidoError || e instanceof TarjetaInvalidaError) throw new ErrorObligacion(e.message, 400)
+    if (e instanceof CambioSimultaneoError) throw new ErrorObligacion(e.message, 409)
     if (e instanceof TarjetaNoEncontradaError) throw new ErrorObligacion(e.message, 404)
     throw e
   }

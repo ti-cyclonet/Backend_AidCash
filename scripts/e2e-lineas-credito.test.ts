@@ -19,7 +19,7 @@ async function main() {
   const jwt = (await import('jsonwebtoken')).default
   const express = (await import('express')).default
   const { errorHandler } = await import('../src/middleware/error-handler.js')
-  const { isDebtPending } = await import('../src/lib/obligation-schedule.js')
+  const { pendientes } = await import('../src/lib/pendientes.js')
   const app = express()
   app.use(express.json())
   app.use('/api/debts', (await import('../src/routes/debts.routes.js')).default)
@@ -56,7 +56,7 @@ async function main() {
     check('…y sigue saliendo en la lista de deudas con todo el cupo libre', !!t && t.saldoRestante === 0 && t.cupoDisponible === 5000000 && t.pagadoEstePeriodo === true, { saldo: t?.saldoRestante, disp: t?.cupoDisponible })
     const dbNu = await prisma.debt.findUnique({ where: { id: nu.debt.id } })
     const pagos = await prisma.debtPayment.findMany({ where: { debtId: nu.debt.id } })
-    check('En $0 no hay recordatorio de pago pendiente', isDebtPending(dbNu!, pagos) === false)
+    check('En $0 no hay recordatorio de pago pendiente', (await pendientes([dbNu!], [])).get(dbNu!.id)!.falta === 0)
 
     const compra = await call('POST', '/impulse-expenses', { nombre: 'Mercado', monto: 400000, tarjetaId: nu.debt.id, cuotas: 1 })
     t = await deuda(nu.debt.id)

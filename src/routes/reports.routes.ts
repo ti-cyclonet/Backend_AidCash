@@ -2,19 +2,13 @@ import { Router, Request, Response } from 'express'
 import { prisma } from '../config/database.js'
 import { authMiddleware } from '../middleware/auth.js'
 import { resolverPlan, inicioHistorial, mejoraPara } from '../lib/planes.js'
-import { getPeriodo, getMontoPorPeriodo, parseDiasPago } from '../lib/period.js'
 import { generarTablaAmortizacion } from '../lib/amortization.js'
-import { cuotaBaseDelPeriodo, tasaDelPeriodo, esLineaCredito, TIPOS_LINEA_CREDITO } from '../lib/debt-calc.js'
+import { cargarContextoDeudas, serializarDeuda } from '../lib/debt-view.js'
+import { cargarPagosFijos, serializarFijo } from '../lib/fixed-view.js'
+import { tasaDelPeriodo, esLineaCredito, TIPOS_LINEA_CREDITO } from '../lib/debt-calc.js'
 
 const router = Router()
 router.use(authMiddleware)
-
-// Frontera Q1/Q2 de una obligación quincenal: sus PROPIOS días de cobro, no
-// los del sueldo del usuario — ver nota en debts.routes.ts.
-function itemPeriodo(frecuencia: string, ownDays: string): string {
-  if (frecuencia !== 'quincenal') return getPeriodo(frecuencia)
-  return getPeriodo('quincenal', parseDiasPago(ownDays))
-}
 
 // ─── Helpers de rango de fechas ───────────────────────────────────────────────
 
@@ -252,6 +246,8 @@ router.get('/balance', async (req: Request, res: Response): Promise<void> => {
       }),
     ])
 
+    const [ctxDeudas, pagosFijos] = await Promise.all([cargarContextoDeudas(debts), cargarPagosFijos(fixedExpenses)])
+
     // Pagar el SALDO PROPIO de una tarjeta de crédito no es un gasto nuevo — el
     // gasto ya se contó una vez, al momento de cargarlo a la tarjeta (como pago
     // de la deuda original, o como gasto fijo pagado con esa tarjeta). Sumarlo
@@ -473,8 +469,7 @@ router.get('/balance', async (req: Request, res: Response): Promise<void> => {
       savingsHistory:   savingsHistory.map(e => ({ ...e, monto: Number(e.monto) })),
       extraIncomes:     extraIncomes.map(e => ({ ...e, monto: Number(e.monto) })),
       debts: debts.map(d => {
-        const periodo = itemPeriodo(d.frecuenciaPago === 'quincenal' ? 'quincenal' : 'mensual', d.diasPago)
-        const paid = debtPayments.filter(p => p.debtId === d.id && p.periodo === periodo).reduce((s, p) => s + Number(p.montoPagado), 0)
+        const vista = serializarDeuda(d, ctxDeudas)
         return {
           ...d,
           // Prisma serializa Decimal como STRING en JSON (Decimal.toJSON()).
@@ -492,19 +487,17 @@ router.get('/balance', async (req: Request, res: Response): Promise<void> => {
           tasaInteres: d.tasaInteres != null ? Number(d.tasaInteres) : null,
           tasaInteresAplicada: d.tasaInteresAplicada != null ? Number(d.tasaInteresAplicada) : null,
           tasaInteresMensual: d.tasaInteresMensual != null ? Number(d.tasaInteresMensual) : null,
-          pagadoEstePeriodo: paid >= cuotaBaseDelPeriodo(d, periodo),
-          montoPagadoEstePeriodo: paid > 0 ? paid : null,
+          pagadoEstePeriodo: vista.pagadoEstePeriodo,
+          montoPagadoEstePeriodo: vista.montoPagadoEstePeriodo,
         }
       }),
       fixedExpenses: fixedExpenses.map(f => {
-        const periodo = itemPeriodo(f.frecuencia, f.fechaCorte)
-        const montoPorPeriodo = getMontoPorPeriodo(Number(f.monto), f.frecuencia)
-        const paid = fixedExpensePayments.filter(p => p.fixedExpenseId === f.id && p.periodo === periodo).reduce((s, p) => s + Number(p.montoPagado), 0)
+        const vista = serializarFijo(f, pagosFijos.get(f.id) ?? [])
         return {
           ...f,
           monto: Number(f.monto),
-          pagadoEstePeriodo: paid >= montoPorPeriodo,
-          montoPagadoEstePeriodo: paid > 0 ? paid : null,
+          pagadoEstePeriodo: vista.pagadoEstePeriodo,
+          montoPagadoEstePeriodo: vista.montoPagadoEstePeriodo,
         }
       }),
 

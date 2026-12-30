@@ -3,6 +3,9 @@ import { planPocketCredit } from './wallet.js'
 import { debtPeriodo } from './debt-calc.js'
 import type { Prisma } from '@prisma/client'
 
+/** Compra con la tarjeta: a cuotas, o cargada directo al saldo (cuotasTotal 1) */
+export interface CompraConTarjeta { cuotaMensual: Prisma.Decimal | number; cuotasTotal: number; montoAbonado: Prisma.Decimal | number; createdAt: Date }
+
 /**
  * Cuota efectiva de una tarjeta: la cuota base más los planes de cuotas de
  * pay-with-card que TODAVÍA no se han pagado por completo. Antes un plan
@@ -49,7 +52,7 @@ export function cuotaDelPlanPorPeriodo(plan: { cuotaMensual: Prisma.Decimal | nu
 export function cuotaExigibleLinea(
   cuotaEfectiva: number,
   saldoAlIniciarPeriodo: number,
-  installments: { cuotaMensual: Prisma.Decimal | number; cuotasTotal: number; montoAbonado: Prisma.Decimal | number; createdAt: Date }[],
+  installments: CompraConTarjeta[],
   cobro: { tarjeta: { frecuenciaPago: string; diasPago: string }; periodo: string },
   /** Fecha del primer pago del periodo: las compras posteriores no están en `saldoAlIniciarPeriodo`. */
   primerPagoEn: Date | null = null,
@@ -158,6 +161,12 @@ export async function reverseCardPaymentAllocations(paymentIds: string[]): Promi
   return ops
 }
 
+/** Quitarle a la tarjeta algo que se le había cargado, sin dejarla debiendo menos que cero. */
+export function descuentoDeTarjeta(saldo: number, monto: number) {
+  const decrement = Math.max(0, Math.min(saldo, monto))
+  return { saldoRestante: { decrement }, saldoPrincipal: { decrement } }
+}
+
 /**
  * Revierte por completo uno o más planes de cuotas — se usa cuando se
  * deshace/borra la compra u obligación que los originó (no un simple pago a
@@ -179,25 +188,31 @@ export async function buildInstallmentRevertOps(
 ): Promise<Prisma.PrismaPromise<unknown>[]> {
   if (installmentIds.length === 0) return []
 
-  const installments = await prisma.debtCardInstallment.findMany({ where: { id: { in: installmentIds } } })
+  const montos = { select: { monto: true } }, pagado = { select: { montoPagado: true } }
+  const installments = await prisma.debtCardInstallment.findMany({
+    where: { id: { in: installmentIds } },
+    include: { tarjeta: { select: { saldoRestante: true } }, impulseExpenses: montos, debtPayments: pagado, fixedExpensePayments: pagado },
+  })
+  const saldoTarjeta = new Map(installments.map(i => [i.tarjetaId, Number(i.tarjeta.saldoRestante)]))
   const ops: Prisma.PrismaPromise<unknown>[] = []
   const saldoDeltaByTarjeta = new Map<string, number>()
   let totalRefund = 0
 
   for (const inst of installments) {
-    const total = Math.round(Number(inst.cuotaMensual) * inst.cuotasTotal * 100) / 100
+    // El total es lo que se compró: $100.000 en 3 cuotas de $33.333,33 dejaba un centavo en la tarjeta
+    const porCuotas = Math.round(Number(inst.cuotaMensual) * inst.cuotasTotal * 100) / 100
+    const compra = Number(inst.impulseExpenses[0]?.monto ?? inst.debtPayments[0]?.montoPagado ?? inst.fixedExpensePayments[0]?.montoPagado ?? porCuotas)
+    const total = Math.abs(compra - porCuotas) <= inst.cuotasTotal * 0.01 ? compra : porCuotas
     const abonado = Number(inst.montoAbonado)
     const pendiente = Math.max(0, Math.round((total - abonado) * 100) / 100)
     saldoDeltaByTarjeta.set(inst.tarjetaId, (saldoDeltaByTarjeta.get(inst.tarjetaId) ?? 0) + pendiente)
     totalRefund = Math.round((totalRefund + abonado) * 100) / 100
   }
 
-  for (const [tarjetaId, monto] of saldoDeltaByTarjeta) {
-    if (monto > 0) {
-      ops.push(prisma.debt.update({
-        where: { id: tarjetaId },
-        data: { saldoRestante: { decrement: monto }, saldoPrincipal: { decrement: monto } },
-      }))
+  for (const [tarjetaId, pendiente] of saldoDeltaByTarjeta) {
+    // Si el usuario ya le había bajado el saldo a la tarjeta, no queda debiendo menos que cero
+    if (pendiente > 0) {
+      ops.push(prisma.debt.update({ where: { id: tarjetaId }, data: descuentoDeTarjeta(saldoTarjeta.get(tarjetaId) ?? pendiente, pendiente) }))
     }
   }
   if (totalRefund > 0) {

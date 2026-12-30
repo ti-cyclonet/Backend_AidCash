@@ -1,4 +1,5 @@
-import { getPeriodo, parseDiasPago, periodoSiguienteDe, periodosAnteriores } from './period.js'
+import { getPeriodo, parseDiasPago, periodoSiguienteDe, periodosAnteriores, periodosProximos } from './period.js'
+import { cuotaGuardada, estadoDelPeriodo, pagosDelUsuario } from './cuota-periodo.js'
 import type { DebtPayment, Prisma } from '@prisma/client'
 
 type DebtSchedule = { frecuenciaPago: string; diasPago: string }
@@ -44,10 +45,15 @@ export function tasaDelPeriodo(tasaMensual: number | null, frecuenciaPago: strin
   return frecuenciaPago === 'quincenal' ? tasaMensual / 2 : tasaMensual
 }
 
-type CuotaFields = { cuotaPeriodo: Prisma.Decimal | number; cuotaOverride?: Prisma.Decimal | number | null; cuotaOverridePeriodo?: string | null }
+type CuotaFields = { cuotaPeriodo: Prisma.Decimal | number; cuotaOverride?: Prisma.Decimal | number | null; cuotaOverridePeriodo?: string | null; cuotasPorPeriodo?: unknown }
 
-/** Cuota base exigida en `periodo`: el ajuste "solo este mes" si aplica a ese periodo, si no la cuota normal. */
+/**
+ * Cuota base exigida en `periodo`: la que ya quedó fija (periodo cerrado o
+ * pagado, ver cuota-periodo.ts), el ajuste "solo este mes" o la normal.
+ */
 export function cuotaBaseDelPeriodo(debt: CuotaFields, periodo: string): number {
+  const guardada = cuotaGuardada(debt, periodo)
+  if (guardada !== null) return guardada
   if (debt.cuotaOverride != null && debt.cuotaOverridePeriodo === periodo) return Number(debt.cuotaOverride)
   return Number(debt.cuotaPeriodo)
 }
@@ -62,6 +68,17 @@ export interface Atraso {
 /** Hasta cuántos periodos atrás se buscan cuotas sin pagar. */
 export const ATRASOS_MAX_DIAS = 186
 
+/** Periodos donde puede haber cuotas adelantadas (el siguiente es el primero). */
+export function debtProximos(debt: DebtSchedule, now: Date = new Date()): string[] {
+  return periodosProximos(d => debtPeriodo(debt, d), now)
+}
+
+/** Desde cuándo se revisa: su creación, o unos 6 meses atrás. */
+export function inicioRevision(o: { createdAt: Date }, now: Date = new Date()): Date {
+  const tope = new Date(now.getTime() - ATRASOS_MAX_DIAS * 86_400_000)
+  return o.createdAt > tope ? o.createdAt : tope
+}
+
 /**
  * Periodos ya cerrados que se deben revisar por atrasos: desde el periodo en
  * que se creó la deuda (o desde `activoDesdePeriodo` si arrancaba después),
@@ -71,9 +88,7 @@ export function periodosRevisables(
   debt: DebtSchedule & { createdAt: Date; activoDesdePeriodo?: string | null },
   now: Date = new Date(),
 ): string[] {
-  const tope = new Date(now.getTime() - ATRASOS_MAX_DIAS * 86_400_000)
-  const desde = debt.createdAt > tope ? debt.createdAt : tope
-  return periodosAnteriores(d => debtPeriodo(debt, d), desde, now)
+  return periodosAnteriores(d => debtPeriodo(debt, d), inicioRevision(debt, now), now)
     .filter(p => !debt.activoDesdePeriodo || p >= debt.activoDesdePeriodo)
 }
 
@@ -85,16 +100,15 @@ export function periodosRevisables(
  */
 export function calcularAtrasos(
   debt: DebtSchedule & CuotaFields & { createdAt: Date; activoDesdePeriodo?: string | null; tipoDeuda: string; estado: string },
-  payments: { periodo: string; montoPagado: Prisma.Decimal | number }[],
+  payments: { periodo: string; montoPagado: Prisma.Decimal | number; esMarcador?: boolean }[],
   now: Date = new Date(),
 ): Atraso[] {
   if (esLineaCredito(debt.tipoDeuda) || debt.estado !== 'activa') return []
   const atrasos: Atraso[] = []
   for (const periodo of periodosRevisables(debt, now)) {
     const cuota = cuotaBaseDelPeriodo(debt, periodo)
-    const pagado = payments.filter(p => p.periodo === periodo).reduce((s, p) => s + Number(p.montoPagado), 0)
-    const falta = Math.round((cuota - pagado) * 100) / 100
-    if (falta > 0.009) atrasos.push({ periodo, cuota, pagado, falta })
+    const { pagado, falta } = estadoDelPeriodo(payments, periodo, cuota)
+    if (falta > 0) atrasos.push({ periodo, cuota, pagado, falta })
   }
   return atrasos
 }
@@ -120,14 +134,20 @@ export interface DebtPeriodStatus {
   interesPagadoEstePeriodo: number
   /** Saldo justo antes del primer pago del periodo actual — base para calcular el interés del periodo completo */
   saldoAlIniciarPeriodo: number
+  /** Fecha del primer pago real del periodo */
+  primerPago: Date | null
+  /** Dijo que la cuota de este periodo ya estaba pagada (por fuera, o con otro valor) */
+  marcado: boolean
 }
 
 export function computePeriodStatus(payments: DebtPayment[], periodo: string, saldoActualFallback: number): DebtPeriodStatus {
-  const own = payments.filter(p => p.periodo === periodo).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+  const delPeriodo = payments.filter(p => p.periodo === periodo)
+  // Un marcador no es plata ni mueve el saldo: no cuenta como pago ni fija el saldo inicial
+  const own = delPeriodo.filter(p => !p.esMarcador).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   const montoPagadoEstePeriodo = own.reduce((s, p) => s + Number(p.montoPagado), 0)
   const interesPagadoEstePeriodo = own.reduce((s, p) => s + Number(p.pagoInteres), 0)
   const saldoAlIniciarPeriodo = own.length > 0 ? Number(own[0].saldoAnterior) : saldoActualFallback
-  return { periodo, montoPagadoEstePeriodo, interesPagadoEstePeriodo, saldoAlIniciarPeriodo }
+  return { periodo, montoPagadoEstePeriodo, interesPagadoEstePeriodo, saldoAlIniciarPeriodo, primerPago: own[0]?.createdAt ?? null, marcado: delPeriodo.length > own.length }
 }
 
 /**
@@ -146,11 +166,11 @@ export function resumenPagosPeriodo(
   payments: { periodo: string; montoPagado: unknown; createdAt: Date; esMarcador: boolean }[],
   periodo: string,
 ): ResumenPagosPeriodo {
-  const own = payments.filter(p => p.periodo === periodo).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+  const pagos = pagosDelUsuario(payments.filter(p => p.periodo === periodo))
   return {
-    cantidad: own.length,
-    ultimoMonto: own.length > 0 ? Number(own[0].montoPagado) : null,
-    ultimoEsMarcador: own.length > 0 ? own[0].esMarcador : false,
+    cantidad: pagos.length,
+    ultimoMonto: pagos.length > 0 ? Number(pagos[0][0].montoPagado) : null,
+    ultimoEsMarcador: pagos.length > 0 ? pagos[0][0].esMarcador : false,
   }
 }
 
@@ -168,7 +188,8 @@ export interface PagoDeudaResult {
  * de esa deuda no depende de cómo se pagó, solo de su saldo y tasa).
  */
 export function calcularPagoDeuda(currentSaldo: number, tasaMensual: number | null, status: DebtPeriodStatus, montoPago: number): PagoDeudaResult {
-  const interesTotalPeriodo = tasaMensual && tasaMensual > 0
+  // Con la cuota ya resuelta por fuera, su interés también lo está: lo que abone de más va a capital
+  const interesTotalPeriodo = tasaMensual && tasaMensual > 0 && !status.marcado
     ? Math.round(status.saldoAlIniciarPeriodo * (tasaMensual / 100) * 100) / 100
     : 0
   const interesRestante = Math.max(0, Math.round((interesTotalPeriodo - status.interesPagadoEstePeriodo) * 100) / 100)

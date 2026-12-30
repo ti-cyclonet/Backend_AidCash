@@ -39,6 +39,10 @@ export interface Accion {
   // pago_obligacion
   obligacionId?: string | null
   obligacionTipo?: 'deuda' | 'fijo' | null
+  /** gasto o pago_obligacion: la tarjeta o crédito de compras con que pagó (null = de su saldo) */
+  tarjetaId?: string | null
+  /** En cuántas cuotas lo difirió con la tarjeta */
+  cuotasTarjeta?: number | null
   // ahorro
   bolsilloId?: string | null
   // crear_deuda / crear_gasto_fijo
@@ -74,9 +78,11 @@ export const ESQUEMA_ACCION = {
     hogarCategoriaId: { type: 'STRING', nullable: true, description: 'id EXACTO de una categoría del presupuesto del hogar, solo si el gasto es del hogar con la pareja' },
     tipoIngreso: { type: 'STRING', enum: ['salario', 'extra'], nullable: true },
     obligacionId: { type: 'STRING', nullable: true, description: 'id EXACTO de una deuda o gasto fijo del contexto (pago_obligacion)' },
+    tarjetaId: { type: 'STRING', nullable: true, description: 'Solo en gasto y pago_obligacion: id EXACTO de la tarjeta o crédito de compras del contexto CON la que pagó, si lo dice o se lee. null si pagó en efectivo, transferencia o débito, o si no se sabe' },
+    cuotasTarjeta: { type: 'INTEGER', nullable: true, description: 'En cuántas cuotas lo pagó con la tarjeta, si lo dice' },
     bolsilloId: { type: 'STRING', nullable: true, description: 'id EXACTO de un bolsillo de ahorro del contexto (ahorro)' },
     cuota: { type: 'NUMBER', nullable: true },
-    diaPago: { type: 'INTEGER', nullable: true },
+    diaPago: { type: 'INTEGER', nullable: true, description: 'Día del mes en que se paga. Si son dos (quincenal), el primero' },
     tasaMensual: { type: 'NUMBER', nullable: true, description: 'Tasa de interés MENSUAL en %' },
     esTarjeta: { type: 'BOOLEAN', nullable: true },
     esCreditoCompras: { type: 'BOOLEAN', nullable: true, description: 'true si es Addi, Sistecrédito, Brilla u otro crédito para compras con cupo' },
@@ -104,6 +110,12 @@ CÓMO PROPONER ACCIONES (campo "acciones"):
 - pago_obligacion: pagó una deuda o gasto fijo QUE YA EXISTE en el contexto (arriendo, luz,
   tarjeta, cuota del carro…). obligacionId = su id exacto. monto = lo que pagó (si no lo dice, la
   cuota de esa obligación).
+- CON QUÉ PAGÓ (gasto y pago_obligacion): si dice que lo pagó CON una tarjeta de crédito o un crédito
+  de compras del contexto ("mercado con la Nu", "saqué unos tenis con Addi a 3 cuotas"), pon tarjetaId
+  = el id de esa deuda y cuotasTarjeta si dice cuántas. Ojo con la diferencia: "pagué la Nu" es
+  pago_obligacion de la Nu con su saldo (tarjetaId null); "pagué el internet CON la Nu" es
+  pago_obligacion del internet con tarjetaId = la Nu. Una compra con tarjeta es un gasto, nunca un
+  pago de la tarjeta. Sin mención de tarjeta, tarjetaId null.
 - ahorro: ahorró/guardó/metió plata en un bolsillo existente → bolsilloId exacto. Si no dice cuál y
   solo hay uno, usa ese; si hay varios y no se sabe, bolsilloId null.
 - crear_bolsillo: quiere empezar a ahorrar para una meta nueva ("quiero ahorrar 2 millones para
@@ -116,7 +128,8 @@ CÓMO PROPONER ACCIONES (campo "acciones"):
   tasaMensual si la dice, esTarjeta si es tarjeta de crédito, esCreditoCompras si es Addi,
   Sistecrédito, Brilla o un cupo de almacén, y cupo = el cupo total si lo dice.
 - crear_gasto_fijo: un pago recurrente nuevo que NO está en el contexto (arriendo, internet,
-  gimnasio, suscripción) → monto, diaPago, frecuencia.
+  gimnasio, suscripción) → monto = lo que paga CADA vez (cada quincena si es quincenal), diaPago,
+  frecuencia.
 - me_deben: le prestó plata a alguien → persona, monto, fechaCompromiso si dice cuándo le pagan.
 - abono_me_deben: alguien que le debe le pagó (y está en "Me deben") → meDebenId exacto, monto.
 - sin_destino: hay un valor pero no se entiende a qué corresponde → nombre con lo poco que se
@@ -151,6 +164,14 @@ const NOMBRE_POR_DEFECTO: Record<TipoAccion, string> = {
   abono_me_deben: 'Abono', sin_destino: '',
 }
 
+/** Tarjeta con que pagó: solo una línea de crédito del usuario, y nunca la misma que está pagando */
+function tarjetaUsada(a: Record<string, unknown>, ctx: ContextoIA, obligacionId?: string | null): Pick<Accion, 'tarjetaId' | 'cuotasTarjeta'> {
+  const t = ctx.deudas.find(d => d.id === a.tarjetaId && d.tipo !== 'préstamo' && d.id !== obligacionId)
+  if (!t) return { tarjetaId: null, cuotasTarjeta: null }
+  const n = Math.round(num(a.cuotasTarjeta))
+  return { tarjetaId: t.id, cuotasTarjeta: n >= 1 && n <= 48 ? n : 1 }
+}
+
 export function normalizarAcciones(raw: unknown, ctx: ContextoIA): Accion[] {
   if (!Array.isArray(raw)) return []
   const out: Accion[] = []
@@ -177,6 +198,7 @@ export function normalizarAcciones(raw: unknown, ctx: ContextoIA): Accion[] {
         acc.categoriaId = categoriaNueva ? null : categoriaId
         acc.categoriaNueva = categoriaNueva
         acc.esHormiga = typeof a.esHormiga === 'boolean' ? a.esHormiga : null
+        Object.assign(acc, tarjetaUsada(a, ctx))
         acc.hogarCategoriaId = ctx.hogar?.categorias.some(c => c.id === a.hogarCategoriaId) ? String(a.hogarCategoriaId) : null
         break
       }
@@ -200,6 +222,7 @@ export function normalizarAcciones(raw: unknown, ctx: ContextoIA): Accion[] {
         }
         acc.obligacionId = deuda?.id ?? fijo?.id ?? null
         acc.obligacionTipo = deuda ? 'deuda' : fijo ? 'fijo' : null
+        Object.assign(acc, tarjetaUsada(a, ctx, acc.obligacionId))
         if (!acc.obligacionId) acc.faltan.push('obligacion')
         break
       }

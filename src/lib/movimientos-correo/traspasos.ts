@@ -88,7 +88,12 @@ export async function traspasosPendientes(userId: string) {
     id: m.id, tipo: m.tipo, monto: Number(m.monto), banco: m.banco, ultimos4: m.ultimos4, medio: m.medio, comercio: m.comercio, fecha: m.fecha,
     texto: m.textoOriginal, estado: m.estado, registroId: m.registroId,
   })), user?.nombre ?? '')
-  return Promise.all(pares.map(async ({ salida, entrada }) => {
+  // La mitad que quedó como pago de una obligación o de un préstamo no fue un traspaso
+  const deVerdad = (await Promise.all(pares.map(async p => {
+    const ya = [p.salida, p.entrada].find(m => m.estado === 'registrado')
+    return ya?.registroId && await fuePago(userId, ya.registroId) ? [] : [p]
+  }))).flat()
+  return Promise.all(deVerdad.map(async ({ salida, entrada }) => {
     const ya = [salida, entrada].find(m => m.estado === 'registrado')
     const mitad = (m: MovParaTraspaso) => ({ id: m.id, banco: m.banco, ultimos4: m.ultimos4, fecha: m.fecha })
     return {
@@ -103,5 +108,28 @@ export async function traspasosPendientes(userId: string) {
 export async function registroVivo(userId: string, m: { tipo: string; registroId: string | null }): Promise<boolean> {
   if (!m.registroId) return false
   const where = { id: m.registroId, userId }
-  return (m.tipo === 'gasto' ? await prisma.impulseExpense.count({ where }) : await prisma.incomeRecord.count({ where })) > 0
+  return (m.tipo === 'gasto' ? await prisma.impulseExpense.count({ where }) : await prisma.incomeRecord.count({ where })) > 0 || await fuePago(userId, m.registroId)
+}
+
+/** ¿Quedó como pago de una deuda, de un gasto fijo o de un préstamo? */
+async function fuePago(userId: string, id: string): Promise<boolean> {
+  const [a, b, c] = await Promise.all([
+    prisma.debtPayment.count({ where: { id, debt: { userId } } }),
+    prisma.fixedExpensePayment.count({ where: { id, fixedExpense: { userId } } }),
+    prisma.loanPayment.count({ where: { id, OR: [{ userId }, { loan: { lenderId: userId } }, { loan: { borrowerId: userId } }] } }),
+  ])
+  return a + b + c > 0
+}
+
+/**
+ * Al deshacer en Kiri un gasto o un pago que venía de un movimiento del banco,
+ * ese movimiento vuelve a quedar por registrar: la plata sí salió del banco, y
+ * antes no había forma de anotarla bien.
+ */
+export async function liberarMovimientos(userId: string, registroIds: string[]): Promise<void> {
+  if (registroIds.length === 0) return
+  await prisma.movimientoBanco.updateMany({
+    where: { userId, estado: 'registrado', registroId: { in: registroIds } },
+    data: { estado: 'pendiente', registroId: null, resueltoEn: null },
+  }).catch(e => console.error('[MovimientosBanco:liberar]', e))
 }

@@ -12,8 +12,7 @@
 import { prisma } from '../../config/database.js'
 import { resumenCategorias } from '../category-summary.js'
 import { cargarContextoDeudas, serializarDeuda } from '../debt-view.js'
-import { fixedPeriodo } from '../fixed-expense-payments.js'
-import { getMontoPorPeriodo } from '../period.js'
+import { cargarPagosFijos, serializarFijo } from '../fixed-view.js'
 import { resumenHogar } from '../hogar.js'
 import { resolverPlan } from '../planes.js'
 import { describirIngreso, ingresoPromedioMensual, ingresoReferenciaMensual, montosDeSueldo } from '../ingresos.js'
@@ -31,8 +30,8 @@ export interface ContextoIA {
     descripcionIngreso: string
   }
   categorias: { id: string; nombre: string; frecuencia: string; limite: number; gastado: number; disponible: number; estado: string }[]
-  deudas: { id: string; nombre: string; tipo: string; saldo: number; cuota: number; tasaMensual: number | null; cupo: number | null; disponible: number | null; frecuencia: string; diasPago: string; pagadaEstePeriodo: boolean; atrasado: number; empiezaProximoPeriodo?: boolean }[]
-  fijos: { id: string; nombre: string; monto: number; frecuencia: string; pagadoEstePeriodo: boolean; empiezaProximoPeriodo?: boolean }[]
+  deudas: { id: string; nombre: string; tipo: string; saldo: number; cuota: number; tasaMensual: number | null; cupo: number | null; disponible: number | null; frecuencia: string; diasPago: string; pagadaEstePeriodo: boolean; falta: number; atrasado: number; empiezaProximoPeriodo?: boolean }[]
+  fijos: { id: string; nombre: string; monto: number; frecuencia: string; pagadoEstePeriodo: boolean; falta: number; atrasado: number; empiezaProximoPeriodo?: boolean }[]
   bolsillos: { id: string; nombre: string; meta: number; actual: number }[]
   meDeben: { id: string; persona: string; saldo: number; fechaCompromiso: string | null }[]
   hogar: { pareja: string; periodo: string; categorias: { id: string; nombre: string; limite: number; gastado: number; disponible: number }[] } | null
@@ -78,17 +77,14 @@ export async function construirContexto(userId: string, now: Date = new Date()):
       id: d.id, nombre: d.nombre, tipo: d.tipoDeuda === 'TARJETA_CREDITO' ? 'tarjeta' : d.tipoDeuda === 'CREDITO_COMPRAS' ? 'crédito de compras' : 'préstamo',
       saldo: r(d.saldoRestante), cuota: r(s.cuotaPeriodo), tasaMensual: s.tasaInteresAplicada ?? s.tasaInteres,
       cupo: s.cupoTotal != null ? r(s.cupoTotal) : null, disponible: s.cupoDisponible != null ? r(s.cupoDisponible) : null,
-      frecuencia: d.frecuenciaPago, diasPago: d.diasPago, pagadaEstePeriodo: s.pagadoEstePeriodo, atrasado: r(s.montoAtrasado), empiezaProximoPeriodo: !!s.pendienteProximoPeriodo,
+      frecuencia: d.frecuenciaPago, diasPago: d.diasPago, pagadaEstePeriodo: s.pagadoEstePeriodo, falta: r(s.faltaEstePeriodo), atrasado: r(s.montoAtrasado), empiezaProximoPeriodo: !!s.pendienteProximoPeriodo,
     }
   })
 
-  const pagosFijosPeriodo = fijosRaw.length
-    ? await prisma.fixedExpensePayment.findMany({ where: { fixedExpenseId: { in: fijosRaw.map(f => f.id) } }, select: { fixedExpenseId: true, periodo: true, montoPagado: true } })
-    : []
+  const pagosFijosPeriodo = await cargarPagosFijos(fijosRaw)
   const fijos = fijosRaw.map(f => {
-    const periodo = fixedPeriodo(f, now)
-    const pagado = pagosFijosPeriodo.filter(p => p.fixedExpenseId === f.id && p.periodo === periodo).reduce((s, p) => s + Number(p.montoPagado), 0)
-    return { id: f.id, nombre: f.nombre, monto: r(f.monto), frecuencia: f.frecuencia, pagadoEstePeriodo: pagado >= getMontoPorPeriodo(Number(f.monto), f.frecuencia, now), empiezaProximoPeriodo: !!f.activoDesdePeriodo && f.activoDesdePeriodo > periodo }
+    const s = serializarFijo(f, pagosFijosPeriodo.get(f.id) ?? [])
+    return { id: f.id, nombre: f.nombre, monto: r(s.cuotaPeriodo || f.monto), frecuencia: f.frecuencia, pagadoEstePeriodo: s.pagadoEstePeriodo, falta: r(s.faltaEstePeriodo), atrasado: r(s.montoAtrasado), empiezaProximoPeriodo: s.pendienteProximoPeriodo }
   })
 
   // Movimientos recientes (para "¿por qué bajó mi saldo?", "explícame este movimiento")
@@ -154,18 +150,19 @@ export function contextoComoTexto(c: ContextoIA): string {
   lineas.push(c.categorias.length ? c.categorias.map(x => `- ${x.id} | ${x.nombre} | ${x.frecuencia} | ${$(x.limite)} | ${$(x.gastado)} | ${$(x.disponible)} | ${x.estado}`).join('\n') : '- (no tiene categorías)')
   lineas.push('\nDEUDAS ACTIVAS [id | nombre | tipo | saldo (ocupado) | cuota | tasa mensual | cupo | disponible del cupo | frecuencia | días de pago | pagada este periodo | atrasado]:')
   lineas.push(c.deudas.length ? c.deudas.map(d => `- ${d.id} | ${d.nombre} | ${d.tipo} | ${$(d.saldo)} | ${$(d.cuota)} | ${d.tasaMensual != null ? d.tasaMensual + '%' : 'sin tasa'} | ${d.cupo != null ? $(d.cupo) : (d.tipo === 'préstamo' ? '-' : 'sin cupo registrado')} | ${d.disponible != null ? $(d.disponible) : '-'} | ${d.frecuencia} | ${d.diasPago} | ${d.pagadaEstePeriodo ? 'sí' : 'no'} | ${$(d.atrasado)}`).join('\n') : '- (sin deudas)')
-  lineas.push('\nGASTOS FIJOS [id | nombre | monto | frecuencia | pagado este periodo]:')
+  lineas.push('\nGASTOS FIJOS [id | nombre | cuota de cada periodo | frecuencia | pagado este periodo]:')
   lineas.push(c.fijos.length ? c.fijos.map(f => `- ${f.id} | ${f.nombre} | ${$(f.monto)} | ${f.frecuencia} | ${f.pagadoEstePeriodo ? 'sí' : 'no'}`).join('\n') : '- (sin gastos fijos)')
   // Totales ya hechos: probando con la IA real, el modelo sumaba mal cifras
   // grandes ("debes $8.047.700" con un crédito de $4.800 millones) y daba por
   // pendiente una tarjeta ya pagada. Usar SIEMPRE estos totales, no recalcular.
   const pendientes = [
-    ...c.deudas.filter(d => !d.pagadaEstePeriodo && !d.empiezaProximoPeriodo).map(d => ({ n: d.nombre, v: d.cuota })),
-    ...c.fijos.filter(f => !f.pagadoEstePeriodo && !f.empiezaProximoPeriodo).map(f => ({ n: f.nombre, v: f.monto })),
-  ]
+    ...c.deudas.filter(d => !d.pagadaEstePeriodo && !d.empiezaProximoPeriodo).map(d => ({ n: d.nombre, v: d.falta })),
+    ...c.fijos.filter(f => !f.pagadoEstePeriodo && !f.empiezaProximoPeriodo).map(f => ({ n: f.nombre, v: f.falta })),
+  ].filter(p => p.v > 0)
+  const atrasadas = [...c.deudas, ...c.fijos].filter(x => x.atrasado > 0)
   const nuevas = [...c.deudas.filter(d => d.empiezaProximoPeriodo), ...c.fijos.filter(f => f.empiezaProximoPeriodo)].map(x => x.nombre)
   const pagadas = [...c.deudas.filter(d => d.pagadaEstePeriodo).map(d => d.nombre), ...c.fijos.filter(f => f.pagadoEstePeriodo).map(f => f.nombre)]
-  lineas.push(`\nTOTALES (ya calculados, úsalos tal cual): saldo total de todas las deudas ${$(c.deudas.reduce((s, d) => s + d.saldo, 0))} · obligaciones YA PAGADAS este periodo: ${pagadas.join(', ') || 'ninguna'} · PENDIENTES por pagar este periodo: ${pendientes.map(p => `${p.n} ${$(p.v)}`).join(', ') || 'ninguna'} (total ${$(pendientes.reduce((s, p) => s + p.v, 0))})${nuevas.length ? ` · NUEVAS, empiezan a cobrarse el próximo periodo (no están pendientes ni vencidas): ${nuevas.join(', ')}` : ''}`)
+  lineas.push(`\nTOTALES (ya calculados, úsalos tal cual): saldo total de todas las deudas ${$(c.deudas.reduce((s, d) => s + d.saldo, 0))} · obligaciones YA PAGADAS este periodo: ${pagadas.join(', ') || 'ninguna'} · PENDIENTES por pagar este periodo: ${pendientes.map(p => `${p.n} ${$(p.v)}`).join(', ') || 'ninguna'} (total ${$(pendientes.reduce((s, p) => s + p.v, 0))}) · ATRASADAS de periodos anteriores: ${atrasadas.map(x => `${x.nombre} ${$(x.atrasado)}`).join(', ') || 'ninguna'}${nuevas.length ? ` · NUEVAS, empiezan a cobrarse el próximo periodo (no están pendientes ni vencidas): ${nuevas.join(', ')}` : ''}`)
   lineas.push('\nBOLSILLOS DE AHORRO [id | nombre | meta | ahorrado]:')
   lineas.push(c.bolsillos.length ? c.bolsillos.map(b => `- ${b.id} | ${b.nombre} | ${$(b.meta)} | ${$(b.actual)}`).join('\n') : '- (sin bolsillos)')
   lineas.push('\nME DEBEN [id | persona | saldo pendiente | fecha prometida]:')

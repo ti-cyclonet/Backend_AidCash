@@ -57,8 +57,8 @@ export async function datosSemanaPasada(userId: string, hoy: Date = new Date()):
     prisma.impulseExpense.aggregate({ where: { userId, createdAt: { gte: inicioAnterior, lt: inicio } }, _sum: { monto: true } }),
     prisma.incomeRecord.aggregate({ where: { userId, createdAt: rango, tipo: { in: ['salario', 'extra'] } }, _sum: { monto: true } }),
     prisma.savingsHistory.aggregate({ where: { userId, createdAt: rango, tipo: 'ahorro' }, _sum: { monto: true } }),
-    prisma.debtPayment.aggregate({ where: { debt: { userId }, createdAt: rango }, _sum: { montoPagado: true }, _count: true }),
-    prisma.fixedExpensePayment.aggregate({ where: { fixedExpense: { userId }, createdAt: rango }, _sum: { montoPagado: true }, _count: true }),
+    prisma.debtPayment.aggregate({ where: { debt: { userId }, createdAt: rango, esMarcador: false }, _sum: { montoPagado: true }, _count: true }),
+    prisma.fixedExpensePayment.aggregate({ where: { fixedExpense: { userId }, createdAt: rango, esMarcador: false }, _sum: { montoPagado: true }, _count: true }),
     prisma.user.findUnique({ where: { id: userId }, select: { streakActual: true } }),
   ])
 
