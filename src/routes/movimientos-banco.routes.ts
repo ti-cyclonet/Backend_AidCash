@@ -6,7 +6,9 @@
  *   POST /api/movimientos-banco/gmail-listo ya aprobó el reenvío en Gmail
  *   POST /api/movimientos-banco/remitente   { correo, esMio } responde "¿este correo es tuyo?"
  *   GET  /api/movimientos-banco             los pendientes de confirmar
- *   POST /api/movimientos-banco/:id/registrado { gastoId | ingresoId | pagoId }
+ *   POST /api/movimientos-banco/:id/registrado { gastoId | ingresoId | pagoId | abonoId }
+ *   POST /api/movimientos-banco/:id/obligacion { tipo: deuda | fijo, obligacionId, … } fue el pago de una deuda o un gasto fijo
+ *                                              { …, yaAnotado: true } ya había anotado ese pago: solo se enlaza
  *   POST /api/movimientos-banco/:id/abono   { clave, fecha? } lo mandó alguien que le debía: baja su deuda y entra a la billetera
  *                                           { yaAnotadoId } ya había anotado ese pago: solo se enlaza
  *   POST /api/movimientos-banco/:id/descartar
@@ -33,6 +35,8 @@ import { categoriaNuevaPara } from '../lib/movimientos-correo/comercios.js'
 import { contextoCredito, cuotasDe, elegirCredito, operacionDe, pareceNomina } from '../lib/movimientos-correo/credito.js'
 import { avisoResuelto } from '../lib/movimientos-correo/aviso.js'
 import { remitentesPorAprobar, responderRemitente, type UltimoCorreo } from '../lib/movimientos-correo/reenvio.js'
+import { ErrorObligacion, pagarObligacion } from '../lib/movimientos-correo/obligacion.js'
+import { fechaDelMovimiento, fechaParaGuardar } from '../lib/validacion.js'
 import { ErrorAbono, abonarDesdeMovimiento, contextoPrestamos, elegirDeudor, enlazarAbono } from '../lib/movimientos-correo/prestamos.js'
 import { registroVivo, traspasosPendientes } from '../lib/movimientos-correo/traspasos.js'
 import type { MedioMovimiento, TipoMovimiento } from '../lib/movimientos-correo/leer.js'
@@ -143,26 +147,55 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   }
 })
 
-const registradoSchema = z.object({ gastoId: z.string().uuid().optional(), ingresoId: z.string().uuid().optional(), pagoId: z.string().uuid().optional() })
-  .refine(b => [b.gastoId, b.ingresoId, b.pagoId].filter(Boolean).length === 1, 'Manda gastoId, ingresoId o pagoId')
+const registradoSchema = z.object({ gastoId: z.string().uuid().optional(), ingresoId: z.string().uuid().optional(), pagoId: z.string().uuid().optional(), abonoId: z.string().uuid().optional() })
+  .refine(b => [b.gastoId, b.ingresoId, b.pagoId, b.abonoId].filter(Boolean).length === 1, 'Manda gastoId, ingresoId, pagoId o abonoId')
 
 router.post('/:id/registrado', validate(registradoSchema), async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userId
     const mov = await prisma.movimientoBanco.findFirst({ where: { id: req.params.id as string, userId, estado: 'pendiente' } })
     if (!mov) { res.status(404).json({ error: 'Movimiento no encontrado' }); return }
-    const { gastoId, ingresoId, pagoId } = req.body as z.infer<typeof registradoSchema>
+    const { gastoId, ingresoId, pagoId, abonoId } = req.body as z.infer<typeof registradoSchema>
     const existe = gastoId
       ? await prisma.impulseExpense.count({ where: { id: gastoId, userId } })
       : pagoId ? await prisma.debtPayment.count({ where: { id: pagoId, debt: { userId } } })
+      // Lo que le abonó a alguien que le prestó en Social
+      : abonoId ? await prisma.loanPayment.count({ where: { id: abonoId, userId } })
       : await prisma.incomeRecord.count({ where: { id: ingresoId!, userId } })
     if (!existe) { res.status(400).json({ error: 'No encontramos ese registro' }); return }
-    await prisma.movimientoBanco.update({ where: { id: mov.id }, data: { estado: 'registrado', registroId: gastoId ?? ingresoId ?? pagoId, resueltoEn: new Date() } })
+    await prisma.movimientoBanco.update({ where: { id: mov.id }, data: { estado: 'registrado', registroId: gastoId ?? ingresoId ?? pagoId ?? abonoId, resueltoEn: new Date() } })
     await avisoResuelto(userId, [mov.id])
     res.json({ ok: true })
   } catch (e) {
     console.error('[MovimientosBanco:registrado]', e)
     res.status(500).json({ error: 'No se pudo marcar' })
+  }
+})
+
+const obligacionSchema = z.object({
+  tipo: z.enum(['deuda', 'fijo']),
+  obligacionId: z.string().uuid(),
+  // 'actual' | 'siguiente' (adelantar) | una cuota atrasada, ej. "2026-08"
+  periodo: z.string().min(1).max(20).optional(),
+  // "Con esto quedó pagada la cuota" (el recibo llegó por menos)
+  cuotaCompleta: z.boolean().optional(),
+  // Solo gasto fijo: null = de su plata; una tarjeta = se suma a ella
+  tarjeta: z.object({ id: z.string().uuid(), cuotas: z.number().int().min(1).max(48) }).nullable().optional(),
+  fecha: fechaDelMovimiento,
+  yaAnotado: z.boolean().optional(),
+})
+
+router.post('/:id/obligacion', validate(obligacionSchema), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.userId, id = req.params.id as string
+    const { fecha, ...pedido } = req.body as z.infer<typeof obligacionSchema>
+    const r = await pagarObligacion(userId, id, { ...pedido, fecha: fecha ? fechaParaGuardar(fecha) : undefined })
+    await avisoResuelto(userId, [id])
+    res.json({ ok: true, ...r })
+  } catch (e) {
+    if (e instanceof ErrorObligacion) { res.status(e.status).json({ error: e.message }); return }
+    console.error('[MovimientosBanco:obligacion]', e)
+    res.status(500).json({ error: 'No se pudo registrar el pago' })
   }
 })
 

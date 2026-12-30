@@ -28,8 +28,9 @@ const AVANCE = /\bavances?\b/
 const RETIRO = /\b(?:retiraste|retiro)\b/
 
 const entidadesCredito = BANCOS_CORREO.filter(b => b.soloCredito)
-/** El comercio ES la entidad de crédito ("ADDI", "PAGO SISTECREDITO SAS"): le está pagando la cuota */
-const COMERCIO_CREDITO = new RegExp(String.raw`^(?:pagos? )?(?:a )?(?:${entidadesCredito.flatMap(b => b.alias ?? []).join('|')})(?: (?:colombia|col|sas|s a s|s a|cuota|pago|pagos))*$`)
+/** El comercio ES la entidad de crédito ("ADDI", "PAGO SISTECREDITO SAS"): le está pagando la cuota.
+ *  "RAPPI" a secas no: es un domicilio, no el pago de la RappiCard */
+const COMERCIO_CREDITO = new RegExp(String.raw`^(?:pagos? )?(?:a )?(?:${entidadesCredito.flatMap(b => b.alias ?? []).filter(a => a !== 'rappi').join('|')})(?: (?:colombia|col|sas|s a s|s a|cuota|pago|pagos))*$`)
 
 export const esEntidadDeCredito = (banco: string) => entidadesCredito.some(b => b.nombre === banco)
 

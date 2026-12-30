@@ -137,6 +137,11 @@ t("avances: en cajero o por la app", () => {
   assert.equal(op("Retiraste $300.000 en CAJERO CENTRO con tu T.Deb *1234").operacion, "compra")
 })
 
+t("un domicilio de Rappi es una compra, no el pago de la RappiCard", () => {
+  const op = (comercio: string) => operacionDe({ tipo: "gasto", medio: "cuenta", comercio, banco: "Bancolombia", texto: `Compraste $25.000 en ${comercio}` })
+  assert.notEqual(op("RAPPI"), "pago_credito"); assert.notEqual(op("RAPPI COLOMBIA"), "pago_credito")
+  assert.equal(op("RAPPICARD"), "pago_credito"); assert.equal(op("PAGO ADDI"), "pago_credito")
+})
 t("pagar la tarjeta no es una compra con la tarjeta", () => {
   const casos: [string, string][] = [
     ["Recibimos el pago de tu tarjeta de crédito *1234 por $450.000 el 08/12/2026", "Bancolombia"],

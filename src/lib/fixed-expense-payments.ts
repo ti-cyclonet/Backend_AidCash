@@ -55,8 +55,22 @@ export function calcularAtrasosFijo(
 
 export class PeriodoFijoInvalidoError extends Error {}
 
+/** La tarjeta con que se pagó no es del usuario o ya no está activa. */
+export class TarjetaNoEncontradaError extends Error { constructor() { super('Tarjeta de crédito no encontrada') } }
+
+export interface OpcionesPagoFijo {
+  /** Cuándo se pagó de verdad, si se registra después (movimientos del banco) */
+  fecha?: Date
+  /**
+   * Con qué se pagó ESTA vez. Omitida: como siempre (la tarjeta vinculada, si
+   * tiene). null: salió de la billetera aunque tenga una vinculada.
+   */
+  tarjeta?: { id: string; cuotas: number } | null
+}
+
 export interface PayFixedExpenseResult {
   fixedExpense: Record<string, unknown>
+  pagoId: string
   pagoConTarjeta: boolean
   tarjetaNombre?: string
   nuevoSaldoTarjeta?: number
@@ -70,9 +84,13 @@ export interface PayFixedExpenseResult {
  * skip silencioso en el cron).
  */
 /** destino: 'actual' (default) | 'siguiente' (adelantar) | periodo de una cuota atrasada, ej. "2026-08". */
-export async function payFixedExpenseServer(userId: string, id: string, montoInput?: number, destino: string = 'actual', cuotaCompleta = false): Promise<PayFixedExpenseResult | null> {
+export async function payFixedExpenseServer(userId: string, id: string, montoInput?: number, destino: string = 'actual', cuotaCompleta = false, opciones: OpcionesPagoFijo = {}): Promise<PayFixedExpenseResult | null> {
   const existing = await prisma.fixedExpense.findFirst({ where: { id, userId }, include: { tarjetaVinculada: true } })
   if (!existing) return null
+  // La misma tarjeta vinculada y de contado es el pago de siempre; otra (o a cuotas) lleva su plan
+  const otraTarjeta = opciones.tarjeta && (opciones.tarjeta.id !== existing.tarjetaVinculadaId || opciones.tarjeta.cuotas > 1)
+    ? await prisma.debt.findFirst({ where: { id: opciones.tarjeta.id, userId, estado: 'activa' } }) : null
+  if (opciones.tarjeta && opciones.tarjeta.id !== existing.tarjetaVinculadaId && !otraTarjeta) throw new TarjetaNoEncontradaError()
 
   let periodo: string
   if (destino === 'actual') periodo = fixedPeriodo(existing)
@@ -102,11 +120,34 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
   const isFullyPaid = totalPaid >= montoPorPeriodo || ajusteOps.length > 0
   /* el id del pago es la referencia de sus monedas (para revertirlas si se deshace) */
   const paymentId = randomUUID()
+  // "Deshacer el último pago" va por fecha: uno registrado tarde nunca queda antes de otro del periodo
+  const ultimoPago = Math.max(0, ...prevPayments.map(p => p.createdAt.getTime()))
+  const cuando = opciones.fecha ? { createdAt: new Date(Math.max(opciones.fecha.getTime(), ultimoPago + 1)) } : {}
 
-  if (existing.tarjetaVinculadaId && existing.tarjetaVinculada) {
+  if (otraTarjeta) {
+    const { cuotas } = opciones.tarjeta!
+    const installmentId = randomUUID()
     await prisma.$transaction([
       ...ajusteOps,
-      prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, tarjetaId: existing.tarjetaVinculadaId } }),
+      prisma.debtCardInstallment.create({ data: { id: installmentId, tarjetaId: otraTarjeta.id, cuotaMensual: Math.round((montoPago / cuotas) * 100) / 100, cuotasTotal: cuotas, descripcion: existing.nombre } }),
+      prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, tarjetaId: otraTarjeta.id, installmentId, ...cuando } }),
+      prisma.debt.update({ where: { id: otraTarjeta.id }, data: { saldoRestante: { increment: montoPago }, saldoPrincipal: { increment: montoPago } } }),
+    ])
+    await recordMissionAction(userId, 'pagar_obligacion')
+    await sinFallar('pago de gasto fijo', () => abonarPago(userId, paymentId))
+    return {
+      fixedExpense: { ...existing, pagadoEstePeriodo: isFullyPaid, montoPagadoEstePeriodo: totalPaid, pagosPeriodo: { cantidad: prevPayments.length + 1, ultimoMonto: montoPago, ultimoEsMarcador: false } },
+      pagoId: paymentId,
+      pagoConTarjeta: true,
+      tarjetaNombre: otraTarjeta.nombre,
+      nuevoSaldoTarjeta: Number(otraTarjeta.saldoRestante) + montoPago,
+    }
+  }
+
+  if (opciones.tarjeta !== null && existing.tarjetaVinculadaId && existing.tarjetaVinculada) {
+    await prisma.$transaction([
+      ...ajusteOps,
+      prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, tarjetaId: existing.tarjetaVinculadaId, ...cuando } }),
       prisma.debt.update({
         where: { id: existing.tarjetaVinculadaId },
         data: { saldoRestante: { increment: montoPago }, saldoPrincipal: { increment: montoPago } },
@@ -118,6 +159,7 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
 
     return {
       fixedExpense: { ...existing, pagadoEstePeriodo: isFullyPaid, montoPagadoEstePeriodo: totalPaid, pagosPeriodo: { cantidad: prevPayments.length + 1, ultimoMonto: montoPago, ultimoEsMarcador: false } },
+      pagoId: paymentId,
       pagoConTarjeta: true,
       tarjetaNombre: existing.tarjetaVinculada.nombre,
       nuevoSaldoTarjeta: Number(existing.tarjetaVinculada.saldoRestante) + montoPago,
@@ -127,7 +169,7 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
   const walletDeductionData = planPocketDeduction('obligaciones', montoPago)
   await prisma.$transaction([
     ...ajusteOps,
-    prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo } }),
+    prisma.fixedExpensePayment.create({ data: { id: paymentId, fixedExpenseId: id, montoPagado: montoPago, periodo, ...cuando } }),
     prisma.user.update({ where: { id: userId }, data: walletDeductionData }),
   ])
 
@@ -136,6 +178,7 @@ export async function payFixedExpenseServer(userId: string, id: string, montoInp
 
   return {
     fixedExpense: { ...existing, pagadoEstePeriodo: isFullyPaid, montoPagadoEstePeriodo: totalPaid, pagosPeriodo: { cantidad: prevPayments.length + 1, ultimoMonto: montoPago, ultimoEsMarcador: false } },
+    pagoId: paymentId,
     pagoConTarjeta: false,
   }
 }

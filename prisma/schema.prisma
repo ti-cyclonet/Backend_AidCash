@@ -1339,7 +1339,7 @@ model MovimientoBanco {
   esHormiga     Boolean?  @map("es_hormiga")
   clasificado   Boolean   @default(false)
   noTraspaso    Boolean   @default(false) @map("no_traspaso") // dijo que no fue entre sus cuentas
-  registroId    String?   @map("registro_id") // gasto (impulse_expenses), ingreso o avance (income_records) o pago de un crédito (debt_payments)
+  registroId    String?   @map("registro_id") // gasto (impulse_expenses), ingreso o avance (income_records) o pago de una deuda (debt_payments), de un gasto fijo (fixed_expense_payments) o de un préstamo (loan_payments)
   resueltoEn    DateTime? @map("resuelto_en")
   createdAt     DateTime  @default(now()) @map("created_at")
 

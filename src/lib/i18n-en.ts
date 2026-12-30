@@ -731,4 +731,6 @@ export const EN: Record<string, string> = {
   "Quedaste a paz y salvo.": "You're all settled.",
   "Ese préstamo acaba de cambiar. Intenta otra vez.": "That loan just changed. Try again.",
   "Recibido por transferencia": "Received by transfer",
+  "Ese pago ya tiene su movimiento del banco. Regístralo como otro pago.": "That payment already has its bank transaction. Record this as another payment.",
+  "No se pudo registrar el pago": "The payment could not be recorded",
 }

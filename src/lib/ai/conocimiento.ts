@@ -420,6 +420,12 @@ banco": Kiri NO entra al banco ni pide claves. La idea:
  "Agregar … a Kiri" la crea en $0 y después se completa en Obligaciones.
 - Avance en efectivo: la plata entra a la billetera y queda como deuda en la tarjeta. Pago de una
  tarjeta o crédito: baja la deuda y sale de la billetera, no es un gasto nuevo.
+- Pagó una deuda o un gasto fijo: "No es eso" → "Pagué una deuda" o "Pagué un gasto fijo", y elige cuál
+ de los suyos fue (también lo que le debe a alguien en Social; ese sale de la billetera cuando la otra persona lo confirma). Queda pagado en Obligaciones con el valor
+ y la fecha del banco, sale de la billetera y no cuenta como un gasto nuevo. Un gasto fijo cobrado a una
+ tarjeta se suma a esa tarjeta. Si llegó por menos, "Con esto quedó pagada la cuota" la deja al día. Si
+ ya había anotado ese pago, "Sí, es el mismo" lo confirma sin descontarlo otra vez.
+- Billetera: arriba de los movimientos se ve lo que hay "En tu billetera", y cambia apenas registra uno.
 - Sueldo: si lo que llega se acerca o pasa de su sueldo base, Kiri sugiere "Sueldo"; puede cambiarlo a
  "Ingreso extra".
 - Le pagaron un préstamo: si el nombre de la transferencia es el de alguien a quien le prestó (en "Me
