@@ -156,7 +156,7 @@ router.post('/register', validate(registerSchema), async (req: Request, res: Res
         // Sin prueba de PLUS al registrarse: se empieza en KIRI FREE. Quien
         // llega invitado tiene descuento en su primer mes (lib/planes.ts).
         // Aceptó los Términos y la autorización de datos vigentes (Authoriza guarda la prueba)
-        ...consentLocalData(),
+        ...consentLocalData(req.body),
       },
     })
 
@@ -563,7 +563,7 @@ router.post('/consentimiento', authMiddleware, validate(consentimientoSchema), a
       res.status(503).json({ error: 'No pudimos registrar tu aceptación en este momento. Intenta de nuevo.' })
       return
     }
-    await prisma.user.update({ where: { id: user.id }, data: consentLocalData() })
+    await prisma.user.update({ where: { id: user.id }, data: consentLocalData(req.body) })
     res.json({ ok: true })
   } catch (error) {
     console.error('[Consentimiento]', error)
