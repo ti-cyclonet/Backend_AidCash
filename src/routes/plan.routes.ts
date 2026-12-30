@@ -240,7 +240,7 @@ router.post('/upgrade', authMiddleware, async (req: Request, res: Response) => {
       where: { id: (req as any).user.userId },
       data: {
         cambioPlan: { packageId, plan: typeof packageName === 'string' ? packageName.slice(0, 80) : null, ciclo: billingCycle === 'annual' ? 'anual' : 'mensual', fecha: new Date().toISOString(), firmado: aceptaDocumentos, ...(descuento > 0 ? { descuentoPrimerMes: Math.round(descuento) } : {}) },
-        ...(aceptaDocumentos ? consentLocalData() : {}),
+        ...(aceptaDocumentos ? consentLocalData(req.body) : {}),
         // Si aún no ha pagado nada, el % que llevará su primera factura (o nada)
         ...(disponible ? { descuentoPrimerMes: descuento > 0 ? Math.round(descuento) : null } : {}),
       },
@@ -366,7 +366,7 @@ router.post('/upgrade-from-landing', async (req: Request, res: Response) => {
           where: { id: user.id },
           data: {
             cambioPlan: { packageId, plan: null, ciclo: billingCycle === 'annual' ? 'anual' : 'mensual', fecha: new Date().toISOString(), firmado: true, ...(descuento > 0 ? { descuentoPrimerMes: Math.round(descuento) } : {}) },
-            ...consentLocalData(),
+            ...consentLocalData(req.body),
             ...(disponible ? { descuentoPrimerMes: descuento > 0 ? Math.round(descuento) : null } : {}),
           },
         }).catch(() => {})
