@@ -54,6 +54,7 @@ import resumenCoachRoutes from './routes/resumen-coach.routes.js'
 import { initPlanSemanalCron } from './cron/plan-semanal.js'
 import { initResumenCoachCron } from './cron/resumen-coach.js'
 import supportRoutes from './routes/support.routes.js'
+import internalMetricsRoutes from './routes/internal-metrics.routes.js'
 import notificationsRoutes from './routes/notifications.routes.js'
 import { traducirRespuestas } from './lib/i18n.js'
 
@@ -168,6 +169,7 @@ app.use('/api/projections', projectionsRoutes)
 app.use('/api/plan-semanal', planSemanalRoutes)
 app.use('/api/resumen-coach', resumenCoachRoutes)
 app.use('/api/support', supportRoutes)
+app.use('/api/internal', internalMetricsRoutes)
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 
